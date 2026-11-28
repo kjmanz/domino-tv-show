@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { COURSE_PRESETS } from '../../course';
 import { useBroadcastStore } from '../../store/useBroadcastStore';
-import { formatElapsedTime, formatNumber } from './formatters';
+import { formatElapsedTime, formatNumber, formatZoneTitle } from './formatters';
 
 export function ResultModal() {
   const phase = useBroadcastStore((s) => s.phase);
@@ -65,7 +65,7 @@ export function ResultModal() {
             <Sparkles className="h-3.5 w-3.5 text-amber-300" />
           </div>
 
-          <h2 className="telop-outline-gold flex items-center gap-2 bg-gradient-to-b from-yellow-100 via-amber-300 to-orange-500 bg-clip-text text-3xl font-black tracking-wider text-transparent sm:text-5xl">
+          <h2 className="telop-outline-gold flex items-center gap-2 text-3xl font-black tracking-wider text-yellow-300 sm:text-5xl">
             <Trophy className="h-8 w-8 shrink-0 text-amber-300 sm:h-10 sm:w-10" />
             完全制覇！！
           </h2>
@@ -131,7 +131,7 @@ export function ResultModal() {
                       第{zone.index}関門 CLEAR
                     </div>
                     <div className="truncate text-[11px] font-bold text-white">
-                      {zone.name}
+                      {formatZoneTitle(zone.name)}
                     </div>
                   </div>
                 </div>

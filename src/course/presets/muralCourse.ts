@@ -62,14 +62,22 @@ export function buildMuralCourse(): CourseDefinition {
     '壁画エリアへの扉を開くシンクロハート分岐',
   );
 
+  const z2EntryPos: Vec3 = [
+    slalom.endPos[0] + Math.sin(slalom.endYaw) * DOMINO_STEP,
+    slalom.endPos[1],
+    slalom.endPos[2] + Math.cos(slalom.endYaw) * DOMINO_STEP,
+  ];
+  const z2EntryId = b.addDomino(z2EntryPos, slalom.endYaw, 0xfacc15, { isSpecial: true });
+  b.link(slalom.lastId, z2EntryId);
+
   const heart = b.addMultiLaneSection(
-    slalom.endPos,
+    z2EntryPos,
     slalom.endYaw,
     16,
     2,
     (u, lane) => (lane === 0 ? 1 : -1) * Math.max(0.3, Math.sin(Math.PI * u) * 3.2),
     (lane, i, n) => hslToHex(lane === 0 ? 330 : 350 - (i / n) * 20, 0.92, 0.6),
-    slalom.lastId,
+    z2EntryId,
   );
 
   b.addHappeningCandidate(heart.ids[Math.floor(heart.ids.length * 0.5)]);

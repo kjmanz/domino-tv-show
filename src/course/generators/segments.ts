@@ -963,6 +963,24 @@ export class CourseBuilder {
     const gridIds: number[][] = Array.from({ length: rows }, () => new Array<number>(cols));
     const allIds: number[] = [];
 
+    const entryRowZ = center[2] + (rows - 1 - (rows - 1) / 2) * rowStep;
+    const entryColX = center[0] + (entryCol - (cols - 1) / 2) * colStep;
+    const entryPos: Vec3 = [entryColX, 0, entryRowZ];
+
+    let lead1: number | undefined;
+    let lead2: number | undefined;
+    if (options?.linkEntryFromPrev !== false) {
+      // Create lead-in dominoes BEFORE grid cells so zone.startDominoId is the mural entry,
+      // ensuring jumpToZone() to a mural zone sweeps the entire artwork.
+      const lead1Pos: Vec3 = [entryPos[0], 0, entryPos[2] + rowStep * 2];
+      const lead2Pos: Vec3 = [entryPos[0], 0, entryPos[2] + rowStep];
+      lead1 = this.addDomino(lead1Pos, yaw, 0xfacc15, { isSpecial: true });
+      lead2 = this.addDomino(lead2Pos, yaw, 0xf97316);
+      this.link(prevId, lead1);
+      this.link(lead1, lead2);
+      allIds.push(lead1, lead2);
+    }
+
     for (let r = 0; r < rows; r++) {
       const z = center[2] + (r - (rows - 1) / 2) * rowStep;
       for (let c = 0; c < cols; c++) {
@@ -998,18 +1016,8 @@ export class CourseBuilder {
     }
 
     const entryId = gridIds[rows - 1][entryCol];
-    const entryPos = [...this.dominoes[entryId].position] as Vec3;
-
-    if (options?.linkEntryFromPrev !== false) {
-      // Place 2 aligned lead-in dominoes behind entryId (at +Z) so incoming chain aligns cleanly along -Z
-      const lead1Pos: Vec3 = [entryPos[0], 0, entryPos[2] + rowStep * 2];
-      const lead2Pos: Vec3 = [entryPos[0], 0, entryPos[2] + rowStep];
-      const lead1 = this.addDomino(lead1Pos, yaw, 0xfacc15, { isSpecial: true });
-      const lead2 = this.addDomino(lead2Pos, yaw, 0xf97316);
-      this.link(prevId, lead1);
-      this.link(lead1, lead2);
+    if (lead2 !== undefined) {
       this.link(lead2, entryId);
-      allIds.push(lead1, lead2);
     } else {
       this.link(prevId, entryId);
     }
@@ -1030,7 +1038,7 @@ export class CourseBuilder {
     const topCenterPos = [...this.dominoes[topCenterId].position] as Vec3;
 
     return {
-      firstId: entryId,
+      firstId: lead1 ?? entryId,
       topCenterId,
       entryPosition: entryPos,
       topCenterPos,

@@ -2,6 +2,9 @@
 
 日本のテレビ特別番組の「大スケール・ドミノ倒し中継」をブラウザ上でリアルタイム 3D 鑑賞できる Web アプリケーションです。10,000 枚超の連鎖と巨大ドット絵壁画、TV 自動中継カメラ、実況テロップ、Web Audio API によるプロシージャル木製打撃音を組み合わせています。
 
+- **Live Demo (Cloudflare Workers)**: https://domino-tv-show.enjoy-kyousin.workers.dev
+- **GitHub Repository**: https://github.com/kjmanz/domino-tv-show
+
 ## 主な機能
 
 - **3D 特設スタジオ & 大規模 InstancedMesh 描画**: Three.js の `THREE.InstancedMesh` により、木目調体育館フロア・コートライン・照明トラスの中で 10,000 枚超のドミノを滑らかに描画。

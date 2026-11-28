@@ -1,6 +1,11 @@
 import { Radio, Sparkles, AlertTriangle, Clock } from 'lucide-react';
 import { useBroadcastStore } from '../../store/useBroadcastStore';
-import { formatElapsedTime, formatNumber, formatProgressPercent } from './formatters';
+import {
+  formatElapsedTime,
+  formatNumber,
+  formatProgressPercent,
+  formatZoneTitle,
+} from './formatters';
 
 export function BroadcastHud() {
   const hudVisible = useBroadcastStore((s) => s.hudVisible);
@@ -35,7 +40,7 @@ export function BroadcastHud() {
           </span>
 
           <div className="flex flex-col leading-tight">
-            <h1 className="telop-outline-gold bg-gradient-to-b from-yellow-200 via-amber-400 to-orange-500 bg-clip-text text-base font-black tracking-wider text-transparent sm:text-xl">
+            <h1 className="telop-outline-gold text-base font-black tracking-wider text-yellow-300 sm:text-xl">
               THE 史上最大ドミノ倒し
             </h1>
             <span className="text-[10px] font-bold tracking-widest text-amber-200/80 sm:text-xs">
@@ -54,7 +59,7 @@ export function BroadcastHud() {
             </span>
             <div className="flex flex-col leading-tight">
               <span className="telop-outline text-sm font-black tracking-wide text-white sm:text-base">
-                {activeZone.name}
+                {formatZoneTitle(activeZone.name)}
               </span>
               <span className="text-[11px] font-medium text-slate-300">
                 {activeZone.subtitle}

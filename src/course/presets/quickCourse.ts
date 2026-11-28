@@ -64,7 +64,7 @@ export function buildQuickCourse(): CourseDefinition {
   const z1Exit = b.addConnectorCurve(
     pos,
     yaw,
-    [-12, 0, -22],
+    [-12 - DOMINO_STEP, 0, -22],
     Math.PI / 2,
     (i, n) => rainbowColor(i / n, 180),
     tailId,
@@ -82,15 +82,19 @@ export function buildQuickCourse(): CourseDefinition {
     '左右対称ハート分岐・4連ウェーブ・ダイヤ交差',
   );
 
+  // Single entry domino for Zone 2 so jumpToZone('zone-2') fans cleanly into both heart lanes
+  const z2EntryId = b.addDomino([-12, 0, -22], Math.PI / 2, 0xfacc15, { isSpecial: true });
+  b.link(tailId, z2EntryId);
+
   b.addCameraCue({
-    triggerDominoId: tailId,
+    triggerDominoId: z2EntryId,
     mode: 'overhead',
     position: [10, 19, -4],
     lookAt: [10, 0, -18],
     transitionSeconds: 1.2,
   });
   b.addCommentaryCue({
-    triggerDominoId: tailId,
+    triggerDominoId: z2EntryId,
     text: '第2関門はハート分岐から4連シンクロウェーブへの華麗な展開！',
     emphasis: 'normal',
     durationMs: 3200,
@@ -103,7 +107,7 @@ export function buildQuickCourse(): CourseDefinition {
     2,
     (u, lane) => (lane === 0 ? 1 : -1) * Math.max(0.3, Math.sin(Math.PI * u) * 3.0),
     (lane, i, n) => hslToHex(lane === 0 ? 335 : 350 - (i / n) * 20, 0.9, 0.62),
-    tailId,
+    z2EntryId,
   );
 
   const wave = b.addMultiLaneSection(

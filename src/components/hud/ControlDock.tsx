@@ -19,7 +19,11 @@ import {
 import { COURSE_PRESETS } from '../../course';
 import { useBroadcastStore } from '../../store/useBroadcastStore';
 import type { AudioMode, CameraMode } from '../../types/domino';
-import { formatNumber, formatProgressPercent } from './formatters';
+import {
+  formatNumber,
+  formatProgressPercent,
+  formatZoneTitle,
+} from './formatters';
 
 const CAMERA_OPTIONS: Array<{
   mode: CameraMode;
@@ -171,7 +175,7 @@ export function ControlDock() {
                   {/* Hover Tooltip */}
                   <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border border-amber-400/40 bg-slate-950/95 px-2.5 py-1 text-left text-[11px] font-bold text-white shadow-xl group-hover:block">
                     <span className="text-amber-300">第{zone.index}関門:</span>{' '}
-                    {zone.name}
+                    {formatZoneTitle(zone.name)}
                     <span className="block text-[10px] font-normal text-slate-400">
                       クリックでジャンプ
                     </span>

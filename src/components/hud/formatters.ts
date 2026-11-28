@@ -20,3 +20,7 @@ export function formatProgressPercent(fallen: number, total: number): number {
   if (total <= 0) return 0;
   return Math.min(100, Math.max(0, Math.round((fallen / total) * 100)));
 }
+
+export function formatZoneTitle(name: string): string {
+  return name.replace(/^第\d+関門[:：\s]*/, '').trim() || name;
+}

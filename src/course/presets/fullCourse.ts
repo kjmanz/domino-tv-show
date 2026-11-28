@@ -98,7 +98,7 @@ export function buildFullCourse(): CourseDefinition {
   const z1Exit = b.addConnectorCurve(
     z1Slalom.endPos,
     z1Slalom.endYaw,
-    [-16, 0, -40],
+    [-16 - DOMINO_STEP, 0, -40],
     Math.PI / 2,
     (i, n) => rainbowColor(i / n, 180),
     z1Slalom.lastId,
@@ -116,8 +116,11 @@ export function buildFullCourse(): CourseDefinition {
     'ハート分岐・4連ウェーブ・ダブルダイヤ・12連グランドリボン',
   );
 
+  // Single entry domino for Zone 2 so jumpToZone('zone-2') fans cleanly into both heart lanes
+  const heartSplitId = b.addDomino([-16, 0, -40], Math.PI / 2, 0xfacc15, { isSpecial: true });
+  b.link(tailId, heartSplitId);
+
   // 2-lane Heart Split & Rejoin (x: -16 -> +16 at z = -40)
-  const heartSplitId = tailId;
   const heart = b.addMultiLaneSection(
     [-16, 0, -40],
     Math.PI / 2,
