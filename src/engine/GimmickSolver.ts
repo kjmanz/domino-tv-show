@@ -104,6 +104,7 @@ interface TowerSim {
   triggerOffset: number;
   impactOffset: number;
   impactLocalPos: [number, number, number];
+  targetPos: [number, number, number] | null;
   mechPhase: 'armed' | 'acting' | 'impacted';
   mechElapsed: number;
   impactTime: number;
@@ -225,14 +226,19 @@ interface MonumentBuildOutput {
  */
 export class GimmickSolver {
   private readonly definitions: GimmickDefinition[];
+  private readonly dominoPositions?: ReadonlyMap<number, [number, number, number]>;
   private balls: BallSim[] = [];
   private seesaws: SeesawSim[] = [];
   private towers: TowerSim[] = [];
   private confettis: ConfettiSim[] = [];
   private gimmickById = new Map<string, { kind: string; index: number }>();
 
-  constructor(gimmicks: GimmickDefinition[]) {
+  constructor(
+    gimmicks: GimmickDefinition[],
+    dominoPositions?: ReadonlyMap<number, [number, number, number]>
+  ) {
     this.definitions = gimmicks;
+    this.dominoPositions = dominoPositions;
     this.reset();
   }
 
@@ -320,6 +326,10 @@ export class GimmickSolver {
           const triggerOffset =
             shape !== 'cylinder_tower' ? 8.2 * scale : 2.0;
           const impactOffset = Math.max(0.5, -built.impactLocalPos[2]);
+          const rawTargetPos =
+            def.targetDominoId !== undefined
+              ? this.dominoPositions?.get(def.targetDominoId)
+              : undefined;
 
           this.towers.push({
             def,
@@ -334,6 +344,9 @@ export class GimmickSolver {
             triggerOffset,
             impactOffset,
             impactLocalPos: built.impactLocalPos,
+            targetPos: rawTargetPos
+              ? [rawTargetPos[0], rawTargetPos[1], rawTargetPos[2]]
+              : null,
             mechPhase: 'armed',
             mechElapsed: 0,
             impactTime,
@@ -1287,7 +1300,7 @@ export class GimmickSolver {
         normDist * 0.24 + heightRatio * 0.22 + rng() * 0.06
       );
 
-      const forwardSpeed = 2.0 + rng() * 2.8;
+      const forwardSpeed = 2.4 + rng() * 3.2;
       const outwardSpeed = 1.6 + rng() * 2.6;
 
       block.velocity[0] = fx * forwardSpeed + dirX * outwardSpeed;
@@ -1296,6 +1309,94 @@ export class GimmickSolver {
       block.angularVelocity[0] = (rng() - 0.5) * 9.5;
       block.angularVelocity[1] = (rng() - 0.5) * 7.5;
       block.angularVelocity[2] = (rng() - 0.5) * 9.5;
+    }
+
+    if (tower.targetPos !== null && tower.blocks.length > 0) {
+      const [tx, ty, tz] = tower.targetPos;
+      const isMonument = true;
+      const gravity = isMonument ? 22.0 : 20.0;
+      const rx = Math.cos(tower.directionYaw);
+      const rz = -Math.sin(tower.directionYaw);
+      const [ox, oy, oz] = tower.origin;
+
+      const candidates: Array<{ block: TowerBlockSim; score: number }> = [];
+      for (const block of tower.blocks) {
+        const [bx, by, bz] = block.position;
+        if (by < ty + 0.55) continue;
+        const fwd = (bx - ox) * fx + (bz - oz) * fz;
+        const lat = Math.abs((bx - ox) * rx + (bz - oz) * rz);
+        const h = by - oy;
+        const heightScore = isMonument
+          ? -Math.abs(h - Math.min(5.5, tower.maxHeight * 0.55)) * 0.65
+          : h * 0.8;
+        const score = fwd * 1.4 - lat * 0.85 + heightScore;
+        candidates.push({ block, score });
+      }
+      candidates.sort((a, b) => b.score - a.score);
+
+      if (candidates.length > 0) {
+        const primary = candidates[0].block;
+        const [px, , pz] = primary.position;
+        const horizDist = Math.hypot(tx - px, tz - pz);
+        const baseT = Math.max(0.68, Math.min(1.22, 0.55 + horizDist * 0.062));
+
+        const aimBlock = (
+          b: TowerBlockSim,
+          ax: number,
+          ay: number,
+          az: number,
+          delay: number,
+          flightT: number
+        ) => {
+          const [bx, by, bz] = b.position;
+          b.delay = delay;
+          b.velocity[0] = (ax - bx) / flightT;
+          b.velocity[1] = (ay - by + 0.5 * gravity * flightT * flightT) / flightT;
+          b.velocity[2] = (az - bz) / flightT;
+          b.angularVelocity[0] = (rng() > 0.5 ? 1 : -1) * (5.5 + rng() * 4.5);
+          b.angularVelocity[1] = (rng() - 0.5) * 6.5;
+          b.angularVelocity[2] = (rng() > 0.5 ? 1 : -1) * (5.5 + rng() * 4.5);
+        };
+
+        aimBlock(primary, tx, ty + 0.52, tz, isMonument ? 0.14 : 0.08, baseT);
+
+        if (candidates.length > 1) {
+          aimBlock(
+            candidates[1].block,
+            tx - fx * 0.25 + rx * 0.22,
+            ty + 0.48,
+            tz - fz * 0.25 + rz * 0.22,
+            isMonument ? 0.2 : 0.12,
+            baseT + 0.09
+          );
+        }
+
+        if (candidates.length > 2) {
+          const lat2 = 1.1 + rng() * 0.6;
+          const long2 = 0.4 + rng() * 0.7;
+          aimBlock(
+            candidates[2].block,
+            tx - fx * long2 + rx * lat2,
+            ty + 0.48,
+            tz - fz * long2 + rz * lat2,
+            (isMonument ? 0.16 : 0.1) + rng() * 0.06,
+            baseT + 0.06 + rng() * 0.12
+          );
+        }
+
+        if (candidates.length > 3) {
+          const lat3 = -(1.1 + rng() * 0.6);
+          const long3 = 0.4 + rng() * 0.7;
+          aimBlock(
+            candidates[3].block,
+            tx - fx * long3 + rx * lat3,
+            ty + 0.48,
+            tz - fz * long3 + rz * lat3,
+            (isMonument ? 0.18 : 0.11) + rng() * 0.06,
+            baseT + 0.08 + rng() * 0.1
+          );
+        }
+      }
     }
   }
 
@@ -1420,16 +1521,7 @@ export class GimmickSolver {
       if (tower.settled) continue;
 
       const isMonument = tower.shape !== 'cylinder_tower';
-      const targetFireDelay = isMonument ? 0.85 : 0.65;
-
       tower.elapsed += dt;
-      if (!tower.targetFired && tower.elapsed >= targetFireDelay) {
-        tower.targetFired = true;
-        if (tower.def.targetDominoId !== undefined) {
-          onTargetTriggered(tower.def.targetDominoId);
-        }
-        onGimmickEvent?.(tower.def);
-      }
 
       let allBlocksSettled = true;
       const gravity = isMonument ? 22.0 : 20.0;
@@ -1448,6 +1540,28 @@ export class GimmickSolver {
         block.position[0] += block.velocity[0] * dt;
         block.position[1] += block.velocity[1] * dt;
         block.position[2] += block.velocity[2] * dt;
+
+        if (!tower.targetFired && tower.targetPos !== null) {
+          const [tx, ty, tz] = tower.targetPos;
+          const blockHalfXZ = Math.max(block.scale[0], block.scale[2]) * 0.5;
+          const blockHalfY = block.scale[1] * 0.5;
+          const hitRadius = blockHalfXZ + 0.26;
+          const dx = block.position[0] - tx;
+          const dz = block.position[2] - tz;
+          const inY =
+            block.position[1] - blockHalfY <= ty + 1.02 &&
+            block.position[1] + blockHalfY >= ty - 0.08;
+          if (dx * dx + dz * dz <= hitRadius * hitRadius && inY) {
+            tower.targetFired = true;
+            block.velocity[0] *= 0.45;
+            block.velocity[2] *= 0.45;
+            block.velocity[1] = Math.max(block.velocity[1] * 0.3, 1.4);
+            if (tower.def.targetDominoId !== undefined) {
+              onTargetTriggered(tower.def.targetDominoId);
+            }
+            onGimmickEvent?.(tower.def);
+          }
+        }
 
         integrateQuaternion(
           block.quaternion,
@@ -1496,6 +1610,17 @@ export class GimmickSolver {
             }
           }
         }
+      }
+
+      if (
+        !tower.targetFired &&
+        (tower.targetPos === null || allBlocksSettled || tower.elapsed >= 3.5)
+      ) {
+        tower.targetFired = true;
+        if (tower.def.targetDominoId !== undefined) {
+          onTargetTriggered(tower.def.targetDominoId);
+        }
+        onGimmickEvent?.(tower.def);
       }
 
       if (allBlocksSettled && tower.targetFired) {

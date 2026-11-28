@@ -70,7 +70,11 @@ export class SimulationEngine {
   constructor(course: CourseDefinition, onEvent: (event: BroadcastEvent) => void) {
     this.course = course;
     this.onEvent = onEvent;
-    this.gimmickSolver = new GimmickSolver(course.gimmicks);
+    const dominoPositions = new Map<number, [number, number, number]>();
+    for (const d of course.dominoes) {
+      dominoPositions.set(d.id, [d.position[0], d.position[1], d.position[2]]);
+    }
+    this.gimmickSolver = new GimmickSolver(course.gimmicks, dominoPositions);
 
     const len = course.dominoes.length;
     this.restAngles = new Float32Array(len);
