@@ -666,7 +666,7 @@ export class CourseBuilder {
 
   /**
    * Zone 3: 3D Ascending Staircase -> Elevated Sky Bridge -> Smooth Descending Ramp.
-   * Aligned along +Z (yaw = 0) so prop pitch rotations are exact in XYZ Euler order.
+   * Supports arbitrary heading `yaw` (default 0 along +Z) using YXZ Euler prop rotations.
    */
   addStaircaseBridgeRamp(
     startPos: Vec3,
@@ -677,37 +677,46 @@ export class CourseBuilder {
       bridgeLength: number;
       rampLength: number;
       colorFn: ColorFn;
+      yaw?: number;
     },
     prevId: number,
   ): PathResult {
-    const yaw = 0; // +Z direction
+    const yaw = options.yaw ?? 0;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const toWorld = (localZ: number, localY: number): Vec3 => [
+      startPos[0] + fx * localZ,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ,
+    ];
+
     const stepRise = options.stepRise ?? 0.16;
     const stepRun = options.stepRun ?? 0.52;
     const ids: number[] = [];
     let lastId = prevId;
-    let curZ = startPos[2];
-    const x = startPos[0];
+    let curLocalZ = 0;
 
     // 1. Ascending Staircase
     for (let s = 1; s <= options.stairSteps; s++) {
-      curZ += stepRun;
-      const topY = startPos[1] + s * stepRise;
+      curLocalZ += stepRun;
+      const topY = s * stepRise;
       this.props.push({
         id: this.nextPropId('stair'),
         type: 'stair_step',
-        position: [x, topY / 2, curZ],
+        position: toWorld(curLocalZ, topY / 2),
         size: [1.7, topY, stepRun],
+        rotation: [0, yaw, 0],
         color: s % 2 === 0 ? 0xd2b48c : 0xc5a276,
       });
 
-      const id = this.addDomino([x, topY, curZ], yaw, options.colorFn(ids.length, 100));
+      const id = this.addDomino(toWorld(curLocalZ, topY), yaw, options.colorFn(ids.length, 100));
       this.link(lastId, id);
       lastId = id;
       ids.push(id);
     }
 
-    const deckTopY = startPos[1] + options.stairSteps * stepRise;
-    const bridgeStartZ = curZ + stepRun * 0.5;
+    const deckTopY = options.stairSteps * stepRise;
+    const bridgeStartZ = curLocalZ + stepRun * 0.5;
     const bridgeEndZ = bridgeStartZ + options.bridgeLength;
     const deckThickness = 0.26;
 
@@ -715,8 +724,9 @@ export class CourseBuilder {
     this.props.push({
       id: this.nextPropId('bridge'),
       type: 'bridge_deck',
-      position: [x, deckTopY - deckThickness / 2, (bridgeStartZ + bridgeEndZ) / 2],
+      position: toWorld((bridgeStartZ + bridgeEndZ) / 2, deckTopY - deckThickness / 2),
       size: [2.0, deckThickness, options.bridgeLength],
+      rotation: [0, yaw, 0],
       color: 0xdcc5a0,
     });
 
@@ -727,8 +737,9 @@ export class CourseBuilder {
       this.props.push({
         id: this.nextPropId('pillar'),
         type: 'pillar',
-        position: [x, pillarHeight / 2, pz],
+        position: toWorld(pz, pillarHeight / 2),
         size: [0.55, pillarHeight, 0.55],
+        rotation: [0, yaw, 0],
         color: 0x64748b,
       });
     }
@@ -736,13 +747,13 @@ export class CourseBuilder {
     const bridgeSteps = Math.max(2, Math.floor(options.bridgeLength / DOMINO_STEP));
     for (let i = 1; i <= bridgeSteps; i++) {
       const z = bridgeStartZ + (options.bridgeLength * i) / (bridgeSteps + 0.3);
-      const id = this.addDomino([x, deckTopY, z], yaw, options.colorFn(ids.length, 100));
+      const id = this.addDomino(toWorld(z, deckTopY), yaw, options.colorFn(ids.length, 100));
       this.link(lastId, id);
       lastId = id;
       ids.push(id);
     }
 
-    // 3. Smooth Descending Ramp back to floor y=0
+    // 3. Smooth Descending Ramp back to floor y=startPos[1]
     const rampStartZ = bridgeEndZ;
     const rampEndZ = rampStartZ + options.rampLength;
     const rampThickness = 0.24;
@@ -752,13 +763,12 @@ export class CourseBuilder {
     this.props.push({
       id: this.nextPropId('ramp'),
       type: 'ramp',
-      position: [
-        x,
-        deckTopY / 2 - (rampThickness / 2) * Math.cos(rx),
+      position: toWorld(
         (rampStartZ + rampEndZ) / 2 - (rampThickness / 2) * Math.sin(rx),
-      ],
+        deckTopY / 2 - (rampThickness / 2) * Math.cos(rx),
+      ),
       size: [1.8, rampThickness, slopeLen],
-      rotation: [rx, 0, 0],
+      rotation: [rx, yaw, 0],
       color: 0xc5a276,
     });
 
@@ -767,13 +777,13 @@ export class CourseBuilder {
       const u = i / rampCount;
       const ry = deckTopY * (1 - u);
       const rz = rampStartZ + options.rampLength * u;
-      const id = this.addDomino([x, ry, rz], yaw, options.colorFn(ids.length, 100));
+      const id = this.addDomino(toWorld(rz, ry), yaw, options.colorFn(ids.length, 100));
       this.link(lastId, id);
       lastId = id;
       ids.push(id);
     }
 
-    const endPos: Vec3 = [x, 0, rampEndZ];
+    const endPos = toWorld(rampEndZ, 0);
     return {
       firstId: ids[0],
       lastId,
@@ -784,7 +794,7 @@ export class CourseBuilder {
   }
 
   /**
-   * Zone 4: Rube Goldberg Ball Run (along +Z, yaw = 0).
+   * Zone 4: Rube Goldberg Ball Run along arbitrary `yaw` (default 0 along +Z).
    * Climbs a short stair pedestal to y=1.6, tips a ball down an inclined chute,
    * and triggers `targetDominoId` on the floor below.
    */
@@ -793,10 +803,17 @@ export class CourseBuilder {
     prevId: number,
     gimmickId: string,
     colorFn: ColorFn,
+    yaw = 0,
   ): PathResult {
-    const yaw = 0;
-    const x = startPos[0];
-    let curZ = startPos[2];
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const toWorld = (localZ: number, localY: number): Vec3 => [
+      startPos[0] + fx * localZ,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ,
+    ];
+
+    let curLocalZ = 0;
     const stepRise = 0.16;
     const steps = 10;
     const ids: number[] = [];
@@ -804,32 +821,34 @@ export class CourseBuilder {
 
     // Approach stair up to y=1.60
     for (let s = 1; s <= steps; s++) {
-      curZ += DOMINO_STEP;
+      curLocalZ += DOMINO_STEP;
       const topY = s * stepRise;
       this.props.push({
         id: this.nextPropId('ball-stair'),
         type: 'stair_step',
-        position: [x, topY / 2, curZ],
+        position: toWorld(curLocalZ, topY / 2),
         size: [1.5, topY, DOMINO_STEP],
+        rotation: [0, yaw, 0],
         color: 0x536b82,
       });
-      const id = this.addDomino([x, topY, curZ], yaw, colorFn(ids.length, 20));
+      const id = this.addDomino(toWorld(curLocalZ, topY), yaw, colorFn(ids.length, 20));
       this.link(lastId, id);
       lastId = id;
       ids.push(id);
     }
 
     const platformTopY = steps * stepRise; // 1.60
-    const triggerZ = curZ + DOMINO_STEP;
+    const triggerZ = curLocalZ + DOMINO_STEP;
     this.props.push({
       id: this.nextPropId('ball-plat'),
       type: 'stair_step',
-      position: [x, platformTopY / 2, triggerZ + 0.15],
+      position: toWorld(triggerZ + 0.15, platformTopY / 2),
       size: [1.6, platformTopY, 1.0],
+      rotation: [0, yaw, 0],
       color: 0x46505e,
     });
 
-    const triggerId = this.addDomino([x, platformTopY, triggerZ], yaw, 0xd4a44c, {
+    const triggerId = this.addDomino(toWorld(triggerZ, platformTopY), yaw, 0xd4a44c, {
       isSpecial: true,
       triggerGimmickId: gimmickId,
     });
@@ -847,18 +866,17 @@ export class CourseBuilder {
     this.props.push({
       id: this.nextPropId('ball-chute'),
       type: 'ball_chute',
-      position: [
-        x,
-        platformTopY / 2 - (chuteThick / 2) * Math.cos(chuteRx),
+      position: toWorld(
         (chuteStartZ + chuteEndZ) / 2 - (chuteThick / 2) * Math.sin(chuteRx),
-      ],
+        platformTopY / 2 - (chuteThick / 2) * Math.cos(chuteRx),
+      ),
       size: [1.0, chuteThick, chuteSlopeLen],
-      rotation: [chuteRx, 0, 0],
+      rotation: [chuteRx, yaw, 0],
       color: 0x536b82,
     });
 
     const targetZ = chuteEndZ + 0.38;
-    const targetId = this.addDomino([x, 0, targetZ], yaw, 0xc28672, { isSpecial: true });
+    const targetId = this.addDomino(toWorld(targetZ, 0), yaw, 0xc28672, { isSpecial: true });
     ids.push(targetId);
 
     this.gimmicks.push({
@@ -866,8 +884,8 @@ export class CourseBuilder {
       type: 'ball_run',
       triggerDominoId: triggerId,
       targetDominoId: targetId,
-      origin: [x, platformTopY + 0.28, chuteStartZ],
-      endPosition: [x, 0.28, chuteEndZ],
+      origin: toWorld(chuteStartZ, platformTopY + 0.28),
+      endPosition: toWorld(chuteEndZ, 0.28),
       directionYaw: yaw,
     });
 
@@ -876,7 +894,7 @@ export class CourseBuilder {
     let tailZ = targetZ;
     for (let i = 1; i <= 8; i++) {
       tailZ += DOMINO_STEP;
-      const id = this.addDomino([x, 0, tailZ], yaw, colorFn(i, 8));
+      const id = this.addDomino(toWorld(tailZ, 0), yaw, colorFn(i, 8));
       this.link(tail, id);
       tail = id;
       ids.push(id);
@@ -885,47 +903,54 @@ export class CourseBuilder {
     return {
       firstId: ids[0],
       lastId: tail,
-      endPos: [x, 0, tailZ],
+      endPos: toWorld(tailZ, 0),
       endYaw: yaw,
       ids,
     };
   }
 
   /**
-   * Zone 4: Rube Goldberg Seesaw Gimmick (along +Z, yaw = 0).
+   * Zone 4: Rube Goldberg Seesaw Gimmick along arbitrary `yaw` (default 0 along +Z).
    */
   addSeesawGimmick(
     startPos: Vec3,
     prevId: number,
     gimmickId: string,
     colorFn: ColorFn,
+    yaw = 0,
   ): PathResult {
-    const yaw = 0;
-    const x = startPos[0];
-    const z0 = startPos[2];
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const toWorld = (localZ: number, localY: number): Vec3 => [
+      startPos[0] + fx * localZ,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ,
+    ];
     const ids: number[] = [];
 
     // 2 small lead-in steps up to y=0.30 so trigger domino hits the raised plank cleanly
-    const s1 = this.addDomino([x, 0.15, z0 + DOMINO_STEP], yaw, colorFn(0, 10));
+    const s1 = this.addDomino(toWorld(DOMINO_STEP, 0.15), yaw, colorFn(0, 10));
     this.props.push({
       id: this.nextPropId('seesaw-step1'),
       type: 'stair_step',
-      position: [x, 0.075, z0 + DOMINO_STEP],
+      position: toWorld(DOMINO_STEP, 0.075),
       size: [1.2, 0.15, DOMINO_STEP],
+      rotation: [0, yaw, 0],
       color: 0xc5a276,
     });
     this.link(prevId, s1);
     ids.push(s1);
 
-    const triggerZ = z0 + DOMINO_STEP * 2;
+    const triggerZ = DOMINO_STEP * 2;
     this.props.push({
       id: this.nextPropId('seesaw-step2'),
       type: 'stair_step',
-      position: [x, 0.15, triggerZ],
+      position: toWorld(triggerZ, 0.15),
       size: [1.2, 0.3, DOMINO_STEP],
+      rotation: [0, yaw, 0],
       color: 0xd2b48c,
     });
-    const triggerId = this.addDomino([x, 0.3, triggerZ], yaw, 0xd4a44c, {
+    const triggerId = this.addDomino(toWorld(triggerZ, 0.3), yaw, 0xd4a44c, {
       isSpecial: true,
       triggerGimmickId: gimmickId,
     });
@@ -936,14 +961,14 @@ export class CourseBuilder {
     this.props.push({
       id: this.nextPropId('seesaw-base'),
       type: 'seesaw_base',
-      position: [x, 0.22, pivotZ],
+      position: toWorld(pivotZ, 0.22),
       size: [0.7, 0.44, 0.7],
       rotation: [0, yaw, 0],
       color: 0x3f4a59,
     });
 
     const targetZ = pivotZ + 1.65;
-    const targetId = this.addDomino([x, 0, targetZ], yaw, 0xc28672, { isSpecial: true });
+    const targetId = this.addDomino(toWorld(targetZ, 0), yaw, 0xc28672, { isSpecial: true });
     ids.push(targetId);
 
     this.gimmicks.push({
@@ -951,7 +976,7 @@ export class CourseBuilder {
       type: 'seesaw',
       triggerDominoId: triggerId,
       targetDominoId: targetId,
-      origin: [x, 0.46, pivotZ],
+      origin: toWorld(pivotZ, 0.46),
       directionYaw: yaw,
     });
 
@@ -959,7 +984,7 @@ export class CourseBuilder {
     let tailZ = targetZ;
     for (let i = 1; i <= 8; i++) {
       tailZ += DOMINO_STEP;
-      const id = this.addDomino([x, 0, tailZ], yaw, colorFn(i, 8));
+      const id = this.addDomino(toWorld(tailZ, 0), yaw, colorFn(i, 8));
       this.link(tail, id);
       tail = id;
       ids.push(id);
@@ -968,10 +993,397 @@ export class CourseBuilder {
     return {
       firstId: ids[0],
       lastId: tail,
-      endPos: [x, 0, tailZ],
+      endPos: toWorld(tailZ, 0),
       endYaw: yaw,
       ids,
     };
+  }
+
+  /**
+   * 3D Mini-Highlight A: Smooth undulating Wave Hill with elevated timber crest(s) & support piers.
+   */
+  addWaveHill(
+    startPos: Vec3,
+    yaw: number,
+    options: {
+      length?: number;
+      peakHeight?: number;
+      cycles?: number;
+      width?: number;
+      colorFn: ColorFn;
+    },
+    prevId: number,
+  ): PathResult {
+    const length = options.length ?? 14;
+    const peakHeight = options.peakHeight ?? 1.9;
+    const cycles = Math.max(1, Math.round(options.cycles ?? 1));
+    const width = options.width ?? 1.7;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const toWorld = (localZ: number, localY: number): Vec3 => [
+      startPos[0] + fx * localZ,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ,
+    ];
+
+    const heightAt = (u: number): number => {
+      if (cycles === 1) {
+        return peakHeight * Math.pow(Math.sin(Math.PI * u), 2);
+      }
+      const env = Math.min(1, Math.sin(Math.PI * u) * 3.0);
+      const wave = 0.36 * Math.sin(Math.PI * u) + 0.64 * Math.pow(Math.sin(Math.PI * u * cycles), 2);
+      return peakHeight * env * wave;
+    };
+
+    const segCount = Math.max(10, Math.round(length / 1.1));
+    const rampThick = 0.22;
+    for (let i = 0; i < segCount; i++) {
+      const u0 = i / segCount;
+      const u1 = (i + 1) / segCount;
+      const z0 = u0 * length;
+      const z1 = u1 * length;
+      const y0 = heightAt(u0);
+      const y1 = heightAt(u1);
+      const dz = z1 - z0;
+      const dy = y1 - y0;
+      const segLen = Math.hypot(dz, dy) + 0.08;
+      // Positive X-rotation tilts +Z downward; rising slopes use negative pitchX
+      const pitchX = -Math.atan2(dy, dz);
+      const midZ = (z0 + z1) / 2;
+      const midY = (y0 + y1) / 2;
+      this.props.push({
+        id: this.nextPropId('hill-deck'),
+        type: 'ramp',
+        position: toWorld(
+          midZ + (rampThick / 2) * Math.sin(pitchX),
+          midY - (rampThick / 2) * Math.cos(pitchX),
+        ),
+        size: [width, rampThick, segLen],
+        rotation: [pitchX, yaw, 0],
+        color: i % 2 === 0 ? 0xdcc5a0 : 0xc5a276,
+      });
+
+      if (midY > 0.55 && i % 2 === 1) {
+        const pillarH = Math.max(0.2, midY - rampThick);
+        this.props.push({
+          id: this.nextPropId('hill-pillar'),
+          type: 'pillar',
+          position: toWorld(midZ, pillarH / 2),
+          size: [0.46, pillarH, 0.46],
+          rotation: [0, yaw, 0],
+          color: 0x64748b,
+        });
+      }
+    }
+
+    const fineCount = Math.max(40, Math.ceil((length * 4) / DOMINO_STEP));
+    const raw: Vec3[] = [];
+    for (let i = 0; i <= fineCount; i++) {
+      const u = i / fineCount;
+      raw.push(toWorld(u * length, heightAt(u)));
+    }
+    const sampled = resamplePolyline(raw, DOMINO_STEP);
+    const ids: number[] = [];
+    let lastId = prevId;
+    for (let i = 1; i < sampled.length; i++) {
+      const id = this.addDomino(sampled[i], yaw, options.colorFn(i, sampled.length));
+      this.link(lastId, id);
+      lastId = id;
+      ids.push(id);
+    }
+
+    return {
+      firstId: ids[0],
+      lastId,
+      endPos: toWorld(length, 0),
+      endYaw: yaw,
+      ids,
+    };
+  }
+
+  /**
+   * 3D Mini-Highlight B: 3D Figure-8 Overpass where the lower track passes on the floor (y=0)
+   * and loops cleanly onto an elevated bridge crossing >= 1.6m vertically overhead on solid piers.
+   */
+  addCrossoverBridge(
+    startPos: Vec3,
+    yaw: number,
+    options: {
+      bridgeHeight?: number;
+      side?: 1 | -1;
+      colorFn: ColorFn;
+    },
+    prevId: number,
+  ): PathResult {
+    const bridgeHeight = Math.max(1.85, options.bridgeHeight ?? 2.0);
+    const side: 1 | -1 = options.side ?? 1;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const lx = Math.cos(yaw);
+    const lz = -Math.sin(yaw);
+    const toWorld = (localX: number, localZ: number, localY = 0): Vec3 => [
+      startPos[0] + fx * localZ + lx * localX,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ + lz * localX,
+    ];
+    const toWorldYaw = (localYaw: number): number => yaw + localYaw;
+
+    const lowerLen = 15.0;
+    const crossZ = lowerLen / 2; // 7.5
+    const ids: number[] = [];
+
+    // 1. Lower floor pass (localX=0, localZ: 0 -> 15) passing directly under the overpass at (0, 7.5)
+    const lowerStraight = this.addStraight(
+      startPos,
+      yaw,
+      lowerLen,
+      (i, n) => options.colorFn(i, n * 3),
+      prevId,
+      { includeStart: false },
+    );
+    ids.push(...lowerStraight.ids);
+
+    // 2. Smooth 90-deg turn out to the side, straight extension, and 180-deg loop back toward (side * 10.5, crossZ)
+    const turnOut = this.addArc(
+      lowerStraight.endPos,
+      lowerStraight.endYaw,
+      4.0,
+      side * (Math.PI / 2),
+      (i, n) => options.colorFn(i, n * 3),
+      lowerStraight.lastId,
+    );
+    ids.push(...turnOut.ids);
+
+    const extStraight = this.addStraight(
+      turnOut.endPos,
+      turnOut.endYaw,
+      6.5,
+      (i, n) => options.colorFn(i, n * 3),
+      turnOut.lastId,
+      { includeStart: false },
+    );
+    ids.push(...extStraight.ids);
+
+    const uTurn = this.addArc(
+      extStraight.endPos,
+      extStraight.endYaw,
+      5.75,
+      side * Math.PI,
+      (i, n) => options.colorFn(i, n * 3),
+      extStraight.lastId,
+    );
+    ids.push(...uTurn.ids);
+
+    // Bridge crosses from +side * 10.5 to -side * 10.5 along crossZ
+    const bridgeYaw = toWorldYaw(-side * (Math.PI / 2));
+    const rampLen = 6.5;
+    const deckLen = 8.0;
+    const rampThick = 0.24;
+    const deckThick = 0.26;
+    const slopeLen = Math.hypot(rampLen, bridgeHeight);
+    const slopeAngle = Math.atan2(bridgeHeight, rampLen);
+    const bFx = Math.sin(bridgeYaw);
+    const bFz = Math.cos(bridgeYaw);
+    const rampStartWorld = uTurn.endPos;
+    const toBridgeWorld = (s: number, y: number): Vec3 => [
+      rampStartWorld[0] + bFx * s,
+      rampStartWorld[1] + y,
+      rampStartWorld[2] + bFz * s,
+    ];
+
+    // 3. Ascending Ramp (s: 0 -> 6.5, y: 0 -> bridgeHeight)
+    this.props.push({
+      id: this.nextPropId('xover-up'),
+      type: 'ramp',
+      position: toBridgeWorld(
+        rampLen / 2 + (rampThick / 2) * Math.sin(-slopeAngle),
+        bridgeHeight / 2 - (rampThick / 2) * Math.cos(-slopeAngle),
+      ),
+      size: [1.75, rampThick, slopeLen],
+      rotation: [-slopeAngle, bridgeYaw, 0],
+      color: 0xc5a276,
+    });
+
+    let lastId = uTurn.lastId;
+    const upCount = Math.max(4, Math.floor(slopeLen / DOMINO_STEP));
+    for (let i = 1; i <= upCount; i++) {
+      const u = i / upCount;
+      const id = this.addDomino(
+        toBridgeWorld(rampLen * u, bridgeHeight * u),
+        bridgeYaw,
+        options.colorFn(ids.length, 80),
+      );
+      this.link(lastId, id);
+      lastId = id;
+      ids.push(id);
+    }
+
+    // 4. Elevated Overpass Deck spanning cleanly over lower track (s: 6.5 -> 14.5, centered over localX=0)
+    const deckStartS = rampLen;
+    const deckEndS = deckStartS + deckLen;
+    this.props.push({
+      id: this.nextPropId('xover-deck'),
+      type: 'bridge_deck',
+      position: toBridgeWorld((deckStartS + deckEndS) / 2, bridgeHeight - deckThick / 2),
+      size: [1.95, deckThick, deckLen],
+      rotation: [0, bridgeYaw, 0],
+      color: 0xdcc5a0,
+    });
+
+    // Support piers placed cleanly outside lower floor track (at ±3.2m from crossing center)
+    const pillarH = Math.max(0.2, bridgeHeight - deckThick);
+    for (const px of [-3.2, 3.2]) {
+      this.props.push({
+        id: this.nextPropId('xover-pillar'),
+        type: 'pillar',
+        position: toWorld(px, crossZ, pillarH / 2),
+        size: [0.55, pillarH, 0.55],
+        rotation: [0, yaw, 0],
+        color: 0x64748b,
+      });
+    }
+
+    const deckSteps = Math.max(4, Math.floor(deckLen / DOMINO_STEP));
+    for (let i = 1; i <= deckSteps; i++) {
+      const s = deckStartS + (deckLen * i) / (deckSteps + 0.2);
+      const id = this.addDomino(
+        toBridgeWorld(s, bridgeHeight),
+        bridgeYaw,
+        options.colorFn(ids.length, 80),
+      );
+      this.link(lastId, id);
+      lastId = id;
+      ids.push(id);
+    }
+
+    // 5. Descending Ramp back to floor y=startPos[1] (s: 14.5 -> 21.0)
+    const downStartS = deckEndS;
+    const downEndS = downStartS + rampLen;
+    this.props.push({
+      id: this.nextPropId('xover-down'),
+      type: 'ramp',
+      position: toBridgeWorld(
+        (downStartS + downEndS) / 2 - (rampThick / 2) * Math.sin(slopeAngle),
+        bridgeHeight / 2 - (rampThick / 2) * Math.cos(slopeAngle),
+      ),
+      size: [1.75, rampThick, slopeLen],
+      rotation: [slopeAngle, bridgeYaw, 0],
+      color: 0xc5a276,
+    });
+
+    const downCount = Math.max(4, Math.floor(slopeLen / DOMINO_STEP));
+    for (let i = 1; i <= downCount; i++) {
+      const u = i / downCount;
+      const id = this.addDomino(
+        toBridgeWorld(downStartS + rampLen * u, bridgeHeight * (1 - u)),
+        bridgeYaw,
+        options.colorFn(ids.length, 80),
+      );
+      this.link(lastId, id);
+      lastId = id;
+      ids.push(id);
+    }
+
+    return {
+      firstId: ids[0],
+      lastId,
+      endPos: toBridgeWorld(downEndS, 0),
+      endYaw: bridgeYaw,
+      ids,
+    };
+  }
+
+  /**
+   * 3D Mini-Highlight C: Mini La Ola / Speedwall terraced wave array (binary Y-split -> stepped
+   * stadium terraces -> binary Y-merge back into 1 line with zero overlaps or crossings).
+   */
+  addSpeedWaveWall(
+    startPos: Vec3,
+    yaw: number,
+    options: {
+      length?: number;
+      lanes?: number;
+      terraceStep?: number;
+      colorFn: (laneIdx: number, index: number, total: number) => number;
+    },
+    prevId: number,
+  ): PathResult {
+    const length = options.length ?? 20;
+    const lanes = Math.max(4, options.lanes ?? 6);
+    const terraceStep = options.terraceStep ?? 0.3;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const lx = Math.cos(yaw);
+    const lz = -Math.sin(yaw);
+    const toWorld = (s: number, off: number, y = 0): Vec3 => [
+      startPos[0] + fx * s + lx * off,
+      startPos[1] + y,
+      startPos[2] + fz * s + lz * off,
+    ];
+
+    const centerIdx = (lanes - 1) / 2;
+    const laneSpacing = 0.72;
+
+    // Add stepped wooden amphitheater terrace ledges along the elevated lanes in the flat body
+    const depth = Math.ceil(Math.log2(lanes));
+    const levelLen = Math.max(1.6, Math.min(2.3, (length * 0.58) / (2 * depth)));
+    const splitLen = depth * levelLen;
+    const bodyLen = Math.max(DOMINO_STEP * 4, length - splitLen * 2);
+
+    const railLen = Math.max(2.0, bodyLen - 4.4);
+    for (let k = 0; k < lanes; k++) {
+      const tier = Math.max(0, Math.round(Math.abs(k - centerIdx) - 0.4));
+      const h = tier * terraceStep;
+      if (h > 0.05 && railLen > 1.2) {
+        const off = (k - centerIdx) * laneSpacing;
+        this.props.push({
+          id: this.nextPropId('speedwall-rail'),
+          type: 'bridge_deck',
+          position: toWorld(splitLen + bodyLen / 2, off, h / 2),
+          size: [0.56, h, railLen],
+          rotation: [0, yaw, 0],
+          color: tier % 2 === 1 ? 0xd8c3a5 : 0xc5a276,
+        });
+      }
+    }
+
+    // Build clean binary Y-split & merge geometry via addMultiLaneSection, then gently terrace-lift
+    // elevated lane dominoes over the middle terrace span so climb/descent ramps remain smooth
+    const baseResult = this.addMultiLaneSection(
+      startPos,
+      yaw,
+      length,
+      lanes,
+      (u, lane) => (lane - centerIdx) * laneSpacing + 0.25 * Math.sin(u * Math.PI * 2 + lane * 0.45),
+      options.colorFn,
+      prevId,
+    );
+
+    // Apply smooth 3D terrace profile to body dominoes based on lateral distance from centerline
+    for (const id of baseResult.ids) {
+      const d = this.dominoes[id];
+      const dx = d.position[0] - startPos[0];
+      const dz = d.position[2] - startPos[2];
+      const s = dx * fx + dz * fz;
+      if (s > splitLen + 0.2 && s < splitLen + bodyLen - 0.2) {
+        const lat = Math.abs(dx * lx + dz * lz);
+        const tier = Math.max(0, Math.min(3, Math.floor(lat / (laneSpacing * 0.95))));
+        const maxH = tier * terraceStep;
+        if (maxH > 0.05) {
+          const uBody = (s - splitLen) / bodyLen;
+          const rampFrac = 2.2 / Math.max(4.5, bodyLen);
+          let elev = maxH;
+          if (uBody < rampFrac) {
+            elev = maxH * (uBody / rampFrac);
+          } else if (uBody > 1 - rampFrac) {
+            elev = maxH * ((1 - uBody) / rampFrac);
+          }
+          d.position[1] = startPos[1] + elev;
+        }
+      }
+    }
+
+    return baseResult;
   }
 
   /**

@@ -12,6 +12,7 @@ export interface MechanismRenderState {
   scale: number;
   triggerOffset: number;
   impactOffset: number;
+  impactLocalPos: [number, number, number];
   phase: 'armed' | 'acting' | 'impacted';
   progress: number;
   buttonPress: number;
@@ -102,6 +103,7 @@ interface TowerSim {
   footprintRadius: number;
   triggerOffset: number;
   impactOffset: number;
+  impactLocalPos: [number, number, number];
   mechPhase: 'armed' | 'acting' | 'impacted';
   mechElapsed: number;
   impactTime: number;
@@ -213,6 +215,7 @@ interface MonumentBuildOutput {
   blocks: TowerBlockSim[];
   maxHeight: number;
   footprintRadius: number;
+  impactLocalPos: [number, number, number];
 }
 
 /**
@@ -311,19 +314,12 @@ export class GimmickSolver {
 
           const built =
             shape === 'cylinder_tower'
-              ? {
-                  blocks: this.buildTowerBlocks(def.origin, radius),
-                  maxHeight: 12 * 0.36,
-                  footprintRadius: radius,
-                }
+              ? this.buildTowerBlocks(def.origin, radius, directionYaw)
               : this.buildMonumentBlocks(shape, def.origin, directionYaw, scale);
 
           const triggerOffset =
             shape !== 'cylinder_tower' ? 8.2 * scale : 2.0;
-          const impactOffset =
-            shape !== 'cylinder_tower'
-              ? Math.min(6.2, Math.max(3.8, built.footprintRadius * 0.85))
-              : Math.max(0.95, radius * 0.85);
+          const impactOffset = Math.max(0.5, -built.impactLocalPos[2]);
 
           this.towers.push({
             def,
@@ -337,6 +333,7 @@ export class GimmickSolver {
             footprintRadius: built.footprintRadius,
             triggerOffset,
             impactOffset,
+            impactLocalPos: built.impactLocalPos,
             mechPhase: 'armed',
             mechElapsed: 0,
             impactTime,
@@ -367,20 +364,81 @@ export class GimmickSolver {
     }
   }
 
+  private selectImpactLocalPos(
+    entries: Array<{
+      lx: number;
+      ly: number;
+      lz: number;
+      w: number;
+      h: number;
+      d: number;
+      localYaw: number;
+    }>,
+    scale: number
+  ): [number, number, number] {
+    let best: (typeof entries)[number] | null = null;
+    let bestScore = -Infinity;
+
+    for (const e of entries) {
+      if (e.ly < 0.6 || e.ly > 1.85) continue;
+      // Prefer striker-facing (-Z) blocks near center when available, at ~1.15m height
+      const score =
+        -e.lz -
+        Math.abs(e.lx) * 0.35 -
+        Math.abs(e.ly - 1.15) * 0.25 +
+        (e.lx <= 0 ? 0.02 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = e;
+      }
+    }
+
+    if (!best && entries.length > 0) {
+      best = entries[0];
+    }
+    if (!best) {
+      return [0, 1.0 * scale, -1.0 * scale];
+    }
+
+    const absCos = Math.abs(Math.cos(best.localYaw));
+    const absSin = Math.abs(Math.sin(best.localYaw));
+    const extentZ = 0.5 * (best.w * absSin + best.d * absCos);
+    const faceOffset = Math.min(0.26, extentZ * 0.65);
+
+    return [
+      best.lx * scale,
+      best.ly * scale,
+      (best.lz - faceOffset) * scale,
+    ];
+  }
+
   private buildTowerBlocks(
     origin: [number, number, number],
-    radius: number
-  ): TowerBlockSim[] {
+    radius: number,
+    directionYaw: number
+  ): MonumentBuildOutput {
     const blocks: TowerBlockSim[] = [];
+    const localEntries: Array<{
+      lx: number;
+      ly: number;
+      lz: number;
+      w: number;
+      h: number;
+      d: number;
+      localYaw: number;
+    }> = [];
     const layers = 12;
     const perLayer = 6; // 12 * 6 = 72 blocks
     const blockH = 0.36;
     const blockD = 0.4;
+    const cosY = Math.cos(directionYaw);
+    const sinY = Math.sin(directionYaw);
 
     for (let layer = 0; layer < layers; layer++) {
       const layerRadius = radius * (1 - layer * 0.022);
       const blockW = Math.max(0.48, layerRadius * 0.88);
-      const y = origin[1] + blockH * 0.5 + layer * blockH;
+      const ly = blockH * 0.5 + layer * blockH;
+      const y = origin[1] + ly;
       const angleOffset = (layer % 2) * (Math.PI / perLayer);
       const color = TOWER_PALETTE[layer % TOWER_PALETTE.length];
 
@@ -390,6 +448,11 @@ export class GimmickSolver {
         const x = origin[0] + Math.cos(theta) * layerRadius;
         const z = origin[2] + Math.sin(theta) * layerRadius;
 
+        const dx = x - origin[0];
+        const dz = z - origin[2];
+        const lx = dx * cosY - dz * sinY;
+        const lz = dx * sinY + dz * cosY;
+
         const halfY = -theta * 0.5;
         const q: [number, number, number, number] = [
           0,
@@ -397,6 +460,16 @@ export class GimmickSolver {
           0,
           Math.cos(halfY),
         ];
+
+        localEntries.push({
+          lx,
+          ly,
+          lz,
+          w: blockW,
+          h: blockH,
+          d: blockD,
+          localYaw: -theta - directionYaw,
+        });
 
         blocks.push({
           position: [x, y, z],
@@ -412,7 +485,12 @@ export class GimmickSolver {
       }
     }
 
-    return blocks;
+    return {
+      blocks,
+      maxHeight: layers * blockH,
+      footprintRadius: radius,
+      impactLocalPos: this.selectImpactLocalPos(localEntries, 1.0),
+    };
   }
 
   private buildMonumentBlocks(
@@ -422,6 +500,15 @@ export class GimmickSolver {
     scale: number
   ): MonumentBuildOutput {
     const blocks: TowerBlockSim[] = [];
+    const localEntries: Array<{
+      lx: number;
+      ly: number;
+      lz: number;
+      w: number;
+      h: number;
+      d: number;
+      localYaw: number;
+    }> = [];
     const cosY = Math.cos(directionYaw);
     const sinY = Math.sin(directionYaw);
     let maxHeight = 4.0;
@@ -442,6 +529,8 @@ export class GimmickSolver {
       const wz = origin[2] + (-lx * sinY + lz * cosY) * scale;
       const totalYaw = directionYaw + localYaw;
       const half = totalYaw * 0.5;
+
+      localEntries.push({ lx, ly, lz, w, h, d, localYaw });
 
       blocks.push({
         position: [wx, wy, wz],
@@ -964,7 +1053,8 @@ export class GimmickSolver {
       }
     }
 
-    return { blocks, maxHeight, footprintRadius };
+    const impactLocalPos = this.selectImpactLocalPos(localEntries, scale);
+    return { blocks, maxHeight, footprintRadius, impactLocalPos };
   }
 
   private buildConfettiParticles(
@@ -1171,8 +1261,11 @@ export class GimmickSolver {
 
     const fx = Math.sin(tower.directionYaw);
     const fz = Math.cos(tower.directionYaw);
-    const impactX = tower.origin[0] - fx * tower.impactOffset;
-    const impactZ = tower.origin[2] - fz * tower.impactOffset;
+    const cosY = Math.cos(tower.directionYaw);
+    const sinY = Math.sin(tower.directionYaw);
+    const [ixLocal, , izLocal] = tower.impactLocalPos;
+    const impactX = tower.origin[0] + (ixLocal * cosY + izLocal * sinY);
+    const impactZ = tower.origin[2] + (-ixLocal * sinY + izLocal * cosY);
     const invMaxH = 1 / Math.max(1, tower.maxHeight);
     const invSpan = 1 / Math.max(1, tower.footprintRadius * 2.1);
 
@@ -1494,15 +1587,18 @@ export class GimmickSolver {
       if (tower.mechanism === 'catapult_boulder') {
         const fx = Math.sin(tower.directionYaw);
         const fz = Math.cos(tower.directionYaw);
+        const cosY = Math.cos(tower.directionYaw);
+        const sinY = Math.sin(tower.directionYaw);
         const s = tower.scale;
         const launchDist = tower.triggerOffset - 1.4 * s;
         const startX = tower.origin[0] - fx * launchDist;
         const startY = tower.origin[1] + 1.45 * s;
         const startZ = tower.origin[2] - fz * launchDist;
 
-        const impactX = tower.origin[0] - fx * tower.impactOffset;
-        const impactY = tower.origin[1] + 3.2 * s;
-        const impactZ = tower.origin[2] - fz * tower.impactOffset;
+        const [ixLocal, iyLocal, izLocal] = tower.impactLocalPos;
+        const impactX = tower.origin[0] + (ixLocal * cosY + izLocal * sinY);
+        const impactY = tower.origin[1] + iyLocal;
+        const impactZ = tower.origin[2] + (-ixLocal * sinY + izLocal * cosY);
 
         if (tower.mechPhase === 'armed') {
           projectilePosition = [
@@ -1560,6 +1656,7 @@ export class GimmickSolver {
         scale: tower.scale,
         triggerOffset: tower.triggerOffset,
         impactOffset: tower.impactOffset,
+        impactLocalPos: [...tower.impactLocalPos],
         phase: tower.mechPhase,
         progress,
         buttonPress,

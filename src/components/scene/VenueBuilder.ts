@@ -191,6 +191,7 @@ export class VenueBuilder {
     container.name = `Prop_${prop.type}_${prop.id}`;
     container.position.set(prop.position[0], prop.position[1], prop.position[2]);
     if (prop.rotation) {
+      container.rotation.order = 'YXZ';
       container.rotation.set(prop.rotation[0], prop.rotation[1], prop.rotation[2]);
     }
 
