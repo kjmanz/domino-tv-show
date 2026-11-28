@@ -226,48 +226,73 @@ export class AudioEngine {
   }
 
   public playTowerCrash(): void {
-    if (!this.canPlaySfx() || !this.noiseBuffer) return;
-    const ctx = this.ctx!;
+    if (
+      this.disposed ||
+      this.mode === 'mute' ||
+      !this.ctx ||
+      !this.dominoBus ||
+      !this.noiseBuffer ||
+      this.ctx.state !== 'running'
+    ) {
+      return;
+    }
+
+    const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Deep impact thud
+    // Warm low wooden impact thump
     const sub = ctx.createOscillator();
     const subGain = ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(125, now);
-    sub.frequency.exponentialRampToValueAtTime(42, now + 0.35);
-    subGain.gain.setValueAtTime(0.28, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    sub.frequency.setValueAtTime(115, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.42);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.24, now + 0.015);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
     sub.connect(subGain);
-    subGain.connect(this.sfxBgmBus!);
+    subGain.connect(this.dominoBus);
     sub.start(now);
-    sub.stop(now + 0.4);
+    sub.stop(now + 0.47);
 
-    //Filtered crash burst
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1800, now);
-    filter.frequency.exponentialRampToValueAtTime(320, now + 0.55);
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.24, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    // Cascading wooden domino avalanche (20 staggered bandpass-filtered clacks over ~1.3s)
+    const clackCount = 20;
+    for (let i = 0; i < clackCount; i++) {
+      const progress = i / (clackCount - 1);
+      const delay = progress * progress * 0.65 + progress * 0.6 + Math.random() * 0.03;
+      const start = now + delay;
+      const pitch = 0.8 + Math.random() * 0.42;
+      const amp = (1 - progress * 0.55) * (0.12 + Math.random() * 0.07);
 
-    noise.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(this.sfxBgmBus!);
-    noise.start(now, 0, 0.6);
+      const osc = ctx.createOscillator();
+      const oscGain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(840 * pitch, start);
+      osc.frequency.exponentialRampToValueAtTime(340 * pitch, start + 0.042);
 
-    // Scattered wooden block clatter
-    for (let i = 0; i < 6; i++) {
-      this.scheduleTone(
-        480 + Math.random() * 620,
-        0.04 + i * 0.055,
-        0.06,
-        'triangle',
-        0.09
-      );
+      oscGain.gain.setValueAtTime(0.0001, start);
+      oscGain.gain.linearRampToValueAtTime(amp * 0.65, start + 0.002);
+      oscGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.055);
+      osc.connect(oscGain);
+      oscGain.connect(this.dominoBus);
+      osc.start(start);
+      osc.stop(start + 0.06);
+
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1850 * pitch;
+      filter.Q.value = 2.6;
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, start);
+      nGain.gain.linearRampToValueAtTime(amp, start + 0.002);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.045);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.dominoBus);
+      noise.start(start, Math.random() * 1.4, 0.05);
     }
   }
 

@@ -82,6 +82,17 @@ export interface CommentaryCue {
   durationMs: number;
 }
 
+export type MonumentShape =
+  | 'cylinder_tower'
+  | 'torii_monument'
+  | 'pagoda_monument'
+  | 'castle_monument'
+  | 'pyramid_monument'
+  | 'colosseum_monument'
+  | 'arc_monument'
+  | 'eiffel_monument'
+  | 'tokyo_tower_monument';
+
 export interface GimmickDefinition {
   id: string;
   type: 'ball_run' | 'seesaw' | 'tower_collapse' | 'confetti';
@@ -92,6 +103,8 @@ export interface GimmickDefinition {
   directionYaw?: number;
   towerRadius?: number;
   towerLayers?: number;
+  monumentShape?: MonumentShape;
+  monumentScale?: number;
 }
 
 export type LandmarkType =

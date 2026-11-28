@@ -1,4 +1,5 @@
 import type { CourseDefinition, CoursePresetMeta } from '../types/domino';
+import { buildDominoMonumentsCourse } from './presets/dominoMonumentsCourse';
 import { buildFullCourse } from './presets/fullCourse';
 import { buildMuralCourse } from './presets/muralCourse';
 import { buildQuickCourse } from './presets/quickCourse';
@@ -6,14 +7,24 @@ import { buildWorldHeritageCourse } from './presets/worldHeritageCourse';
 
 export const COURSE_PRESETS: CoursePresetMeta[] = [
   {
+    id: 'domino-monuments',
+    title: 'ドミノ建築・世界遺産大崩壊',
+    subtitle: '全8関門・8大ドミノ建造物連続崩壊＋4,200枚壁画',
+    description:
+      'ドミノ積み木で組み上げた鳥居・五重塔・姫路城・ピラミッド・コロッセオ・凱旋門・エッフェル塔・東京タワーを次々と崩落させ、富士山パノラマ壁画へ至る新特番コース。',
+    approxDominoes: 16500,
+    estimatedDurationSec: 320,
+    badge: '新・建造物崩壊',
+  },
+  {
     id: 'world-heritage',
     title: '世界遺産＆日本名所ツアー',
-    subtitle: '全8関門・約2.4万枚のグランドワールドツアー',
+    subtitle: '全8関門・約2.2万枚のグランドワールドツアー',
     description:
       '京都・姫路城・欧州運河・コロッセオ・凱旋門＆エッフェル塔・ピラミッド・タージマハル・東京タワーと4,200枚の富士山パノラマ壁画を巡る超大作。',
-    approxDominoes: 24000,
+    approxDominoes: 21760,
     estimatedDurationSec: 360,
-    badge: '超大作・2.4万枚',
+    badge: '超大作・2.2万枚',
   },
   {
     id: 'full-special',
@@ -49,16 +60,24 @@ export const COURSE_PRESETS: CoursePresetMeta[] = [
 
 export function buildCourse(courseId: string): CourseDefinition {
   switch (courseId) {
+    case 'world-heritage':
+      return buildWorldHeritageCourse();
     case 'full-special':
       return buildFullCourse();
     case 'quick-highlights':
       return buildQuickCourse();
     case 'mural-showcase':
       return buildMuralCourse();
-    case 'world-heritage':
+    case 'domino-monuments':
     default:
-      return buildWorldHeritageCourse();
+      return buildDominoMonumentsCourse();
   }
 }
 
-export { buildWorldHeritageCourse, buildFullCourse, buildQuickCourse, buildMuralCourse };
+export {
+  buildDominoMonumentsCourse,
+  buildWorldHeritageCourse,
+  buildFullCourse,
+  buildQuickCourse,
+  buildMuralCourse,
+};

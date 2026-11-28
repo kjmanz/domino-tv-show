@@ -83,8 +83,8 @@ export interface BroadcastState {
 let commentarySeq = 0;
 
 export const useBroadcastStore = create<BroadcastState>((set, get) => ({
-  courseId: 'world-heritage',
-  courseTitle: '世界遺産＆日本名所ツアー',
+  courseId: 'domino-monuments',
+  courseTitle: 'ドミノ建築・世界遺産大崩壊',
   zones: [],
   phase: 'ready',
   cameraMode: 'tv',

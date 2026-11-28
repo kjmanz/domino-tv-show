@@ -1,4 +1,4 @@
-import type { GimmickDefinition } from '../types/domino';
+import type { GimmickDefinition, MonumentShape } from '../types/domino';
 
 export interface BallRenderState {
   id: string;
@@ -74,6 +74,11 @@ interface TowerSim {
   def: GimmickDefinition;
   origin: [number, number, number];
   radius: number;
+  shape: MonumentShape;
+  directionYaw: number;
+  scale: number;
+  maxHeight: number;
+  footprintRadius: number;
   blocks: TowerBlockSim[];
   triggered: boolean;
   targetFired: boolean;
@@ -167,9 +172,16 @@ function integrateQuaternion(
   normalizeQuaternion(q);
 }
 
+interface MonumentBuildOutput {
+  blocks: TowerBlockSim[];
+  maxHeight: number;
+  footprintRadius: number;
+}
+
 /**
  * Dedicated physics solver for non-domino Rube Goldberg gimmicks:
- * rolling steel balls, seesaw flips, 72-block tower collapses, and finale confetti.
+ * rolling steel balls, seesaw flips, collapsible domino towers/monuments,
+ * and finale confetti.
  */
 export class GimmickSolver {
   private readonly definitions: GimmickDefinition[];
@@ -242,7 +254,7 @@ export class GimmickSolver {
           this.seesaws.push({
             def,
             directionYaw: def.directionYaw ?? 0,
-            tiltAngle: 0.24, // incoming -Z end starts raised; +Z target end starts low
+            tiltAngle: 0.24,
             angularVelocity: 0,
             triggered: false,
             targetFired: false,
@@ -253,13 +265,30 @@ export class GimmickSolver {
         }
         case 'tower_collapse': {
           const index = this.towers.length;
+          const shape: MonumentShape = def.monumentShape ?? 'cylinder_tower';
+          const scale = def.monumentScale ?? 1.0;
+          const directionYaw = def.directionYaw ?? 0;
           const radius = def.towerRadius ?? 1.5;
-          const blocks = this.buildTowerBlocks(def.origin, radius);
+
+          const built =
+            shape === 'cylinder_tower'
+              ? {
+                  blocks: this.buildTowerBlocks(def.origin, radius),
+                  maxHeight: 12 * 0.36,
+                  footprintRadius: radius,
+                }
+              : this.buildMonumentBlocks(shape, def.origin, directionYaw, scale);
+
           this.towers.push({
             def,
             origin: [...def.origin],
             radius,
-            blocks,
+            shape,
+            directionYaw,
+            scale,
+            maxHeight: built.maxHeight,
+            footprintRadius: built.footprintRadius,
+            blocks: built.blocks,
             triggered: false,
             targetFired: false,
             elapsed: 0,
@@ -307,7 +336,6 @@ export class GimmickSolver {
         const x = origin[0] + Math.cos(theta) * layerRadius;
         const z = origin[2] + Math.sin(theta) * layerRadius;
 
-        // Align block long axis tangent to circle (Y rotation = -theta)
         const halfY = -theta * 0.5;
         const q: [number, number, number, number] = [
           0,
@@ -331,6 +359,558 @@ export class GimmickSolver {
     }
 
     return blocks;
+  }
+
+  private buildMonumentBlocks(
+    shape: MonumentShape,
+    origin: [number, number, number],
+    directionYaw: number,
+    scale: number
+  ): MonumentBuildOutput {
+    const blocks: TowerBlockSim[] = [];
+    const cosY = Math.cos(directionYaw);
+    const sinY = Math.sin(directionYaw);
+    let maxHeight = 4.0;
+    let footprintRadius = 5.0 * scale;
+
+    const pushBlock = (
+      lx: number,
+      ly: number,
+      lz: number,
+      w: number,
+      h: number,
+      d: number,
+      localYaw: number,
+      color: number
+    ): void => {
+      const wx = origin[0] + (lx * cosY + lz * sinY) * scale;
+      const wy = origin[1] + ly * scale;
+      const wz = origin[2] + (-lx * sinY + lz * cosY) * scale;
+      const totalYaw = directionYaw + localYaw;
+      const half = totalYaw * 0.5;
+
+      blocks.push({
+        position: [wx, wy, wz],
+        velocity: [0, 0, 0],
+        quaternion: [0, Math.sin(half), 0, Math.cos(half)],
+        angularVelocity: [0, 0, 0],
+        scale: [w * scale, h * scale, d * scale],
+        color,
+        delay: 0,
+        settled: false,
+        active: true,
+      });
+
+      const topY = (ly + h * 0.5) * scale;
+      if (topY > maxHeight) maxHeight = topY;
+    };
+
+    const addBoxRingCourse = (
+      cx: number,
+      cy: number,
+      cz: number,
+      halfX: number,
+      halfZ: number,
+      courseH: number,
+      wallT: number,
+      segTarget: number,
+      color: number,
+      staggerOffset = 0
+    ): void => {
+      const nx = Math.max(1, Math.round((halfX * 2) / segTarget));
+      const nz = Math.max(1, Math.round((halfZ * 2) / segTarget));
+      const stepX = (halfX * 2) / nx;
+      const stepZ = (halfZ * 2) / nz;
+      const shift = staggerOffset * 0.25;
+
+      for (let i = 0; i < nx; i++) {
+        const px = cx - halfX + (i + 0.5) * stepX;
+        pushBlock(
+          px + shift * 0.15,
+          cy,
+          cz + halfZ,
+          stepX * 0.94,
+          courseH,
+          wallT,
+          0,
+          color
+        );
+        pushBlock(
+          px - shift * 0.15,
+          cy,
+          cz - halfZ,
+          stepX * 0.94,
+          courseH,
+          wallT,
+          0,
+          color
+        );
+      }
+      for (let j = 0; j < nz; j++) {
+        const pz = cz - halfZ + (j + 0.5) * stepZ;
+        pushBlock(
+          cx + halfX,
+          cy,
+          pz - shift * 0.15,
+          wallT,
+          courseH,
+          stepZ * 0.94,
+          0,
+          color
+        );
+        pushBlock(
+          cx - halfX,
+          cy,
+          pz + shift * 0.15,
+          wallT,
+          courseH,
+          stepZ * 0.94,
+          0,
+          color
+        );
+      }
+    };
+
+    switch (shape) {
+      case 'torii_monument': {
+        footprintRadius = 4.8 * scale;
+        const charcoal = 0x363e4a;
+        const vermilion = 0xb5483d;
+        const brass = 0xd4a44c;
+
+        // Twin stepped charcoal plinths + 14-course vermilion pillars
+        for (const side of [-1, 1]) {
+          const px = side * 2.6;
+          for (let c = 0; c < 3; c++) {
+            const w = 1.15 - c * 0.12;
+            const y = 0.22 + c * 0.42;
+            addBoxRingCourse(px, y, 0, w * 0.5, w * 0.5, 0.4, 0.42, 0.75, charcoal);
+          }
+          for (let layer = 0; layer < 14; layer++) {
+            const y = 1.46 + layer * 0.42;
+            const col = layer === 13 ? charcoal : vermilion;
+            addBoxRingCourse(
+              px,
+              y,
+              0,
+              0.38,
+              0.38,
+              0.4,
+              0.34,
+              0.68,
+              col,
+              layer % 2 === 0 ? 1 : -1
+            );
+          }
+        }
+
+        // Lower tie beam (nuki) at y ~ 5.35..5.95
+        for (let row = 0; row < 2; row++) {
+          const y = 5.36 + row * 0.36;
+          for (let i = -5; i <= 5; i++) {
+            pushBlock(i * 0.72, y, 0, 0.68, 0.34, 0.56, 0, vermilion);
+          }
+        }
+
+        // Center brass plaque (gakuzuka)
+        for (let r = 0; r < 3; r++) {
+          pushBlock(0, 6.08 + r * 0.38, 0.12, 0.88, 0.34, 0.36, 0, brass);
+          pushBlock(0, 6.08 + r * 0.38, -0.12, 0.88, 0.34, 0.36, 0, vermilion);
+        }
+
+        // Curved overhanging kasagi upper lintel
+        for (let layer = 0; layer < 3; layer++) {
+          const span = 12 + layer;
+          const baseY = 7.28 + layer * 0.38;
+          const col = layer === 2 ? charcoal : layer === 1 ? vermilion : brass;
+          for (let i = -span; i <= span; i += 2) {
+            const lx = i * 0.36;
+            const t = Math.abs(lx) / 4.6;
+            const curveY = baseY + t * t * 0.55;
+            pushBlock(lx, curveY, 0.24, 0.68, 0.36, 0.44, 0, col);
+            pushBlock(lx, curveY, -0.24, 0.68, 0.36, 0.44, 0, col);
+          }
+        }
+        break;
+      }
+
+      case 'pagoda_monument': {
+        footprintRadius = 4.5 * scale;
+        const slate = 0x363e4a;
+        const cedar = 0x7c5c44;
+        const ivory = 0xf4efe6;
+        const brass = 0xd4a44c;
+
+        // Plinth
+        for (let c = 0; c < 2; c++) {
+          addBoxRingCourse(0, 0.22 + c * 0.4, 0, 3.2 - c * 0.25, 3.2 - c * 0.25, 0.38, 0.52, 1.35, slate);
+        }
+
+        // 5 tapering tiers
+        let cursorY = 1.02;
+        for (let tier = 0; tier < 5; tier++) {
+          const wallHalf = 2.45 - tier * 0.32;
+          const roofHalf = wallHalf + 0.95 - tier * 0.08;
+
+          for (let c = 0; c < 3; c++) {
+            const col = c % 2 === 0 ? ivory : cedar;
+            addBoxRingCourse(
+              0,
+              cursorY + c * 0.42,
+              0,
+              wallHalf,
+              wallHalf,
+              0.4,
+              0.4,
+              1.18,
+              col,
+              c % 2
+            );
+          }
+          cursorY += 1.26;
+
+          addBoxRingCourse(0, cursorY, 0, roofHalf, roofHalf, 0.34, 0.56, 1.28, slate);
+          cursorY += 0.34;
+          addBoxRingCourse(
+            0,
+            cursorY,
+            0,
+            roofHalf - 0.35,
+            roofHalf - 0.35,
+            0.32,
+            0.48,
+            1.22,
+            slate
+          );
+          cursorY += 0.34;
+        }
+
+        // Brass spire (sorin)
+        for (let s = 0; s < 6; s++) {
+          const w = Math.max(0.28, 0.68 - s * 0.07);
+          pushBlock(0, cursorY + s * 0.38, 0, w, 0.36, w, 0, brass);
+        }
+        break;
+      }
+
+      case 'castle_monument': {
+        footprintRadius = 5.5 * scale;
+        const stone = 0x3f4754;
+        const plaster = 0xf4efe6;
+        const roof = 0x363e4a;
+        const brass = 0xd4a44c;
+
+        // Battered stone ishigaki base (5 courses)
+        let cursorY = 0.24;
+        for (let c = 0; c < 5; c++) {
+          const half = 4.6 - c * 0.2;
+          addBoxRingCourse(0, cursorY, 0, half, half * 0.92, 0.44, 0.56, 1.45, stone, c % 2);
+          cursorY += 0.46;
+        }
+
+        // 4 white-plaster keep tiers with wide dark-slate roofs
+        for (let tier = 0; tier < 4; tier++) {
+          const wallW = 3.35 - tier * 0.52;
+          const wallD = 3.0 - tier * 0.46;
+          for (let c = 0; c < 4; c++) {
+            const col = c === 3 && tier < 3 ? stone : plaster;
+            addBoxRingCourse(0, cursorY, 0, wallW, wallD, 0.42, 0.44, 1.35, col, c % 2);
+            cursorY += 0.44;
+          }
+
+          const eaveW = wallW + 0.85 - tier * 0.08;
+          const eaveD = wallD + 0.78 - tier * 0.08;
+          addBoxRingCourse(0, cursorY, 0, eaveW, eaveD, 0.34, 0.58, 1.42, roof);
+          cursorY += 0.34;
+          addBoxRingCourse(0, cursorY, 0, eaveW - 0.35, eaveD - 0.32, 0.32, 0.48, 1.32, roof);
+          cursorY += 0.34;
+        }
+
+        // Top ridge & brass shachihoko finials
+        for (let i = -2; i <= 2; i++) {
+          pushBlock(i * 0.48, cursorY + 0.15, 0, 0.44, 0.36, 0.48, 0, roof);
+        }
+        pushBlock(-1.15, cursorY + 0.55, 0, 0.42, 0.48, 0.42, 0, brass);
+        pushBlock(1.15, cursorY + 0.55, 0, 0.42, 0.48, 0.42, 0, brass);
+        break;
+      }
+
+      case 'pyramid_monument': {
+        footprintRadius = 6.2 * scale;
+        const sand = 0xd6c19e;
+        const ivory = 0xf0e6d2;
+        const ochre = 0xc4a474;
+        const brass = 0xd4a44c;
+
+        const layers = 14;
+        const layerH = 0.72;
+        for (let l = 0; l < layers; l++) {
+          const half = 5.15 - l * 0.35;
+          const y = layerH * 0.5 + l * layerH;
+          const col = l % 3 === 0 ? sand : l % 3 === 1 ? ivory : ochre;
+          const seg = Math.max(0.72, half * 0.28);
+          addBoxRingCourse(0, y, 0, half, half, layerH * 0.94, 0.68, seg, col, l % 2);
+        }
+
+        // Brass pyramidion capstone
+        const capY = layers * layerH + 0.34;
+        addBoxRingCourse(0, capY, 0, 0.42, 0.42, 0.58, 0.42, 0.85, brass);
+        pushBlock(0, capY + 0.52, 0, 0.52, 0.48, 0.52, 0, brass);
+        break;
+      }
+
+      case 'colosseum_monument': {
+        footprintRadius = 7.5 * scale;
+        const travertine = 0xe8e0d0;
+        const sandstone = 0xd6c19e;
+        const slate = 0x5c6674;
+
+        const radius = 6.7;
+        const pillarCount = 32;
+        for (let tier = 0; tier < 3; tier++) {
+          const baseY = tier * 2.35;
+          // Arched pillars
+          for (let i = 0; i < pillarCount; i++) {
+            const theta = (i / pillarCount) * Math.PI * 2;
+            const lx = Math.cos(theta) * radius;
+            const lz = Math.sin(theta) * radius;
+            // Keep open entry/exit portals along local ±Z for incoming/outgoing line
+            if (tier < 2 && Math.abs(lx) < 1.55) continue;
+
+            for (let p = 0; p < 3; p++) {
+              pushBlock(
+                lx,
+                baseY + 0.34 + p * 0.62,
+                lz,
+                0.56,
+                0.58,
+                0.78,
+                -theta + Math.PI * 0.5,
+                p % 2 === 0 ? travertine : sandstone
+              );
+            }
+          }
+          // Horizontal entablature ring course
+          const ringY = baseY + 2.08;
+          for (let i = 0; i < pillarCount; i++) {
+            const theta = ((i + 0.5) / pillarCount) * Math.PI * 2;
+            const lx = Math.cos(theta) * radius;
+            const lz = Math.sin(theta) * radius;
+            if (tier === 0 && Math.abs(lx) < 1.45) continue;
+            pushBlock(
+              lx,
+              ringY,
+              lz,
+              1.26,
+              0.42,
+              0.86,
+              -theta + Math.PI * 0.5,
+              tier === 2 ? slate : travertine
+            );
+          }
+        }
+        break;
+      }
+
+      case 'arc_monument': {
+        footprintRadius = 5.5 * scale;
+        const cream = 0xe8e0d0;
+        const stone = 0xd6cbb8;
+        const trim = 0xbeb29d;
+
+        // Twin massive piers leaving open vault along local ±Z
+        for (const side of [-1, 1]) {
+          const px = side * 3.1;
+          for (let layer = 0; layer < 12; layer++) {
+            const y = 0.26 + layer * 0.52;
+            const col = layer % 3 === 0 ? stone : cream;
+            addBoxRingCourse(
+              px,
+              y,
+              0,
+              1.25,
+              1.65,
+              0.48,
+              0.52,
+              1.48,
+              col,
+              layer % 2
+            );
+          }
+        }
+
+        // Upper arched attic spanning across both piers
+        for (let layer = 0; layer < 7; layer++) {
+          const y = 6.5 + layer * 0.54;
+          const col = layer === 0 || layer === 6 ? trim : layer % 2 === 0 ? cream : stone;
+          addBoxRingCourse(0, y, 0, 4.55, 1.72, 0.5, 0.62, 1.48, col, layer % 2);
+          if (layer >= 1 && layer <= 4) {
+            for (let x = -1; x <= 1; x++) {
+              pushBlock(x * 1.15, y, 0, 1.02, 0.48, 1.1, 0, col);
+            }
+          }
+        }
+        break;
+      }
+
+      case 'eiffel_monument': {
+        footprintRadius = 5.5 * scale;
+        const ironDark = 0x4e5866;
+        const ironLight = 0x687485;
+        const brass = 0xd4a44c;
+
+        // 4 curved lattice legs up to y = 12.6
+        const legSteps = 24;
+        const legMaxY = 12.6;
+        for (let s = 0; s < legSteps; s++) {
+          const t = s / (legSteps - 1);
+          const y = 0.28 + t * legMaxY;
+          const spread = 4.2 * Math.pow(1 - t, 1.25) + 0.62;
+          const bw = 0.78 - t * 0.34;
+          const bh = 0.56;
+          const col = s % 2 === 0 ? ironDark : ironLight;
+
+          for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+              pushBlock(sx * spread, y, sz * spread, bw, bh, bw, 0, col);
+              if (s % 2 === 0 && t < 0.85) {
+                pushBlock(
+                  sx * (spread - 0.32),
+                  y + 0.2,
+                  sz * (spread - 0.32),
+                  bw * 0.85,
+                  bh * 0.82,
+                  bw * 0.85,
+                  Math.PI * 0.25,
+                  ironLight
+                );
+              }
+            }
+          }
+
+          // Cross-lattice arch rings on lower half
+          if (s % 4 === 2 && t < 0.65) {
+            addBoxRingCourse(0, y, 0, spread * 0.92, spread * 0.92, 0.32, 0.34, 1.35, ironLight);
+          }
+        }
+
+        // 3 observation decks
+        const decks = [
+          { y: 4.1, half: 2.9 },
+          { y: 8.3, half: 1.85 },
+          { y: 12.5, half: 1.05 },
+        ];
+        for (const deck of decks) {
+          addBoxRingCourse(0, deck.y, 0, deck.half, deck.half, 0.38, 0.46, 0.85, ironDark);
+          addBoxRingCourse(
+            0,
+            deck.y + 0.38,
+            0,
+            deck.half * 0.92,
+            deck.half * 0.92,
+            0.34,
+            0.4,
+            0.8,
+            ironLight
+          );
+        }
+
+        // Slender upper spire (y = 13.0..17.6)
+        for (let k = 0; k < 9; k++) {
+          const w = Math.max(0.32, 0.72 - k * 0.045);
+          pushBlock(
+            0,
+            13.2 + k * 0.5,
+            0,
+            w,
+            0.46,
+            w,
+            0,
+            k >= 7 ? brass : k % 2 === 0 ? ironDark : ironLight
+          );
+        }
+        break;
+      }
+
+      case 'tokyo_tower_monument':
+      default: {
+        footprintRadius = 5.5 * scale;
+        const vermilion = 0xb84a3e;
+        const ivory = 0xf4efe6;
+        const slate = 0x363e4a;
+
+        const legSteps = 26;
+        const legMaxY = 13.8;
+        for (let s = 0; s < legSteps; s++) {
+          const t = s / (legSteps - 1);
+          const y = 0.28 + t * legMaxY;
+          const spread = 4.2 * Math.pow(1 - t, 1.32) + 0.56;
+          const bw = 0.78 - t * 0.34;
+          const band = Math.floor(y / 2.4) % 2;
+          const col = band === 0 ? vermilion : ivory;
+
+          for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+              pushBlock(sx * spread, y, sz * spread, bw, 0.56, bw, 0, col);
+              if (s % 2 === 0 && t < 0.85) {
+                pushBlock(
+                  sx * (spread - 0.3),
+                  y + 0.2,
+                  sz * (spread - 0.3),
+                  bw * 0.82,
+                  0.48,
+                  bw * 0.82,
+                  Math.PI * 0.25,
+                  col
+                );
+              }
+            }
+          }
+
+          if (s % 4 === 2 && t < 0.75) {
+            addBoxRingCourse(0, y, 0, spread * 0.9, spread * 0.9, 0.32, 0.34, 1.2, col);
+          }
+        }
+
+        // Main & top observation decks
+        const decks = [
+          { y: 7.8, half: 1.95 },
+          { y: 13.4, half: 1.05 },
+        ];
+        for (const deck of decks) {
+          addBoxRingCourse(0, deck.y, 0, deck.half, deck.half, 0.42, 0.48, 0.82, slate);
+          addBoxRingCourse(
+            0,
+            deck.y + 0.42,
+            0,
+            deck.half * 0.94,
+            deck.half * 0.94,
+            0.38,
+            0.42,
+            0.8,
+            ivory
+          );
+        }
+
+        // Red-and-white antenna spire (y = 14.1..18.5)
+        for (let k = 0; k < 10; k++) {
+          const w = Math.max(0.28, 0.62 - k * 0.036);
+          pushBlock(
+            0,
+            14.3 + k * 0.44,
+            0,
+            w,
+            0.42,
+            w,
+            0,
+            k % 2 === 0 ? vermilion : ivory
+          );
+        }
+        break;
+      }
+    }
+
+    return { blocks, maxHeight, footprintRadius };
   }
 
   private buildConfettiParticles(
@@ -420,10 +1000,16 @@ export class GimmickSolver {
 
         for (const b of tower.blocks) {
           const angle = rng() * Math.PI * 2;
-          const dist = tower.radius * (1.35 + rng() * 2.4);
+          const dist =
+            tower.shape === 'cylinder_tower'
+              ? tower.radius * (1.35 + rng() * 2.4)
+              : tower.footprintRadius * (0.4 + rng() * 1.6);
           const x = tower.origin[0] + Math.cos(angle) * dist;
           const z = tower.origin[2] + Math.sin(angle) * dist;
-          const supportY = dist < podiumRadius ? tower.origin[1] : 0;
+          const supportY =
+            tower.shape === 'cylinder_tower' && dist < podiumRadius
+              ? tower.origin[1]
+              : 0;
 
           b.position[0] = x;
           b.position[1] = supportY + b.scale[1] * 0.5;
@@ -479,22 +1065,53 @@ export class GimmickSolver {
       tower.elapsed = 0;
       const rng = createSeededRng(hashString(tower.def.id) ^ 0x9e3779b9);
 
-      for (const block of tower.blocks) {
-        const dx = block.position[0] - tower.origin[0];
-        const dz = block.position[2] - tower.origin[2];
-        const dist = Math.max(0.2, Math.hypot(dx, dz));
-        const nx = dx / dist;
-        const nz = dz / dist;
-        const heightFactor = 0.7 + ((block.position[1] - tower.origin[1]) / 4.5) * 0.6;
-        const radialSpeed = (3.4 + rng() * 3.8) * heightFactor;
-        const tangentSpeed = (rng() - 0.5) * 2.8;
+      if (tower.shape === 'cylinder_tower') {
+        for (const block of tower.blocks) {
+          const dx = block.position[0] - tower.origin[0];
+          const dz = block.position[2] - tower.origin[2];
+          const dist = Math.max(0.2, Math.hypot(dx, dz));
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const heightFactor = 0.7 + ((block.position[1] - tower.origin[1]) / 4.5) * 0.6;
+          const radialSpeed = (3.4 + rng() * 3.8) * heightFactor;
+          const tangentSpeed = (rng() - 0.5) * 2.8;
 
-        block.velocity[0] = nx * radialSpeed - nz * tangentSpeed;
-        block.velocity[1] = 2.0 + rng() * 4.2;
-        block.velocity[2] = nz * radialSpeed + nx * tangentSpeed;
-        block.angularVelocity[0] = (rng() - 0.5) * 10.5;
-        block.angularVelocity[1] = (rng() - 0.5) * 8.5;
-        block.angularVelocity[2] = (rng() - 0.5) * 10.5;
+          block.velocity[0] = nx * radialSpeed - nz * tangentSpeed;
+          block.velocity[1] = 2.0 + rng() * 4.2;
+          block.velocity[2] = nz * radialSpeed + nx * tangentSpeed;
+          block.angularVelocity[0] = (rng() - 0.5) * 10.5;
+          block.angularVelocity[1] = (rng() - 0.5) * 8.5;
+          block.angularVelocity[2] = (rng() - 0.5) * 10.5;
+        }
+      } else {
+        const fx = Math.sin(tower.directionYaw);
+        const fz = Math.cos(tower.directionYaw);
+        const invMaxH = 1 / Math.max(1, tower.maxHeight);
+
+        for (const block of tower.blocks) {
+          const dx = block.position[0] - tower.origin[0];
+          const dz = block.position[2] - tower.origin[2];
+          const dist = Math.max(0.2, Math.hypot(dx, dz));
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const heightRatio = Math.max(
+            0,
+            Math.min(1, (block.position[1] - tower.origin[1]) * invMaxH)
+          );
+
+          // Bottom-up structural buckling: foundation kicks out first, upper tiers avalanche
+          block.delay = Math.max(0, heightRatio * 0.34 + rng() * 0.08);
+
+          const forwardSpeed = 1.8 + rng() * 2.7;
+          const radialSpeed = 1.5 + rng() * 2.7;
+
+          block.velocity[0] = fx * forwardSpeed + nx * radialSpeed;
+          block.velocity[1] = 0.3 + rng() * 1.1;
+          block.velocity[2] = fz * forwardSpeed + nz * radialSpeed;
+          block.angularVelocity[0] = (rng() - 0.5) * 9.5;
+          block.angularVelocity[1] = (rng() - 0.5) * 7.5;
+          block.angularVelocity[2] = (rng() - 0.5) * 9.5;
+        }
       }
     } else if (entry.kind === 'confetti') {
       const confetti = this.confettis[entry.index];
@@ -603,8 +1220,11 @@ export class GimmickSolver {
     for (const tower of this.towers) {
       if (!tower.triggered || tower.settled) continue;
 
+      const isMonument = tower.shape !== 'cylinder_tower';
+      const targetFireDelay = isMonument ? 0.9 : 0.65;
+
       tower.elapsed += dt;
-      if (!tower.targetFired && tower.elapsed >= 0.65) {
+      if (!tower.targetFired && tower.elapsed >= targetFireDelay) {
         tower.targetFired = true;
         if (tower.def.targetDominoId !== undefined) {
           onTargetTriggered(tower.def.targetDominoId);
@@ -613,7 +1233,8 @@ export class GimmickSolver {
       }
 
       let allBlocksSettled = true;
-      const gravity = 20.0;
+      const gravity = isMonument ? 22.0 : 20.0;
+      const restitution = isMonument ? 0.24 : 0.36;
       const podiumRadius = tower.radius * 1.12;
 
       for (const block of tower.blocks) {
@@ -641,13 +1262,14 @@ export class GimmickSolver {
           block.position[0] - tower.origin[0],
           block.position[2] - tower.origin[2]
         );
-        const supportY = distFromCenter < podiumRadius ? tower.origin[1] : 0;
+        const supportY =
+          !isMonument && distFromCenter < podiumRadius ? tower.origin[1] : 0;
         const floorY = supportY + block.scale[1] * 0.5;
 
         if (block.position[1] <= floorY) {
           block.position[1] = floorY;
           if (Math.abs(block.velocity[1]) > 1.2) {
-            block.velocity[1] = -block.velocity[1] * 0.36;
+            block.velocity[1] = -block.velocity[1] * restitution;
             block.velocity[0] *= 0.78;
             block.velocity[2] *= 0.78;
             block.angularVelocity[0] *= 0.7;
@@ -720,6 +1342,16 @@ export class GimmickSolver {
         }
       }
     }
+  }
+
+  /**
+   * Returns true iff any tower/monument is currently mid-collapse.
+   */
+  public hasActiveTowerMotion(): boolean {
+    for (const tower of this.towers) {
+      if (tower.triggered && !tower.settled) return true;
+    }
+    return false;
   }
 
   /**

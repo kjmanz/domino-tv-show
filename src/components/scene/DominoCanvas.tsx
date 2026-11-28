@@ -134,8 +134,8 @@ function buildGimmickVisuals(
     const blockGeo = new THREE.BoxGeometry(1, 1, 1);
     const blockMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.46,
-      metalness: 0.08,
+      roughness: 0.56,
+      metalness: 0.04,
     });
     disposables.push(blockGeo, blockMat);
 
@@ -416,6 +416,8 @@ export function DominoCanvas() {
 
     let engine = new SimulationEngine(activeCourse, handleBroadcastEvent);
     const cameraDirector = new CameraDirector(camera, controls, activeCourse);
+    let towerVisualsDirty = true;
+    let wasTowerMotionActive = false;
 
     const mountCourse = (course: CourseDefinition) => {
       activeCourse = course;
@@ -428,6 +430,8 @@ export function DominoCanvas() {
       engine = new SimulationEngine(course, handleBroadcastEvent);
       engine.setShowMode(useBroadcastStore.getState().showMode);
       gimmickVisuals = buildGimmickVisuals(scene, engine);
+      towerVisualsDirty = true;
+      wasTowerMotionActive = false;
 
       const currentStore = useBroadcastStore.getState();
       cameraDirector.setCourse(course);
@@ -478,6 +482,8 @@ export function DominoCanvas() {
         });
         engine.jumpToZone(zoneId);
         syncAllDominoes();
+        towerVisualsDirty = true;
+        wasTowerMotionActive = false;
         const zone = activeCourse.zones.find((z) => z.id === zoneId) ?? null;
         useBroadcastStore.getState().setPhase('running');
         useBroadcastStore.getState().updateTelemetry({
@@ -491,6 +497,8 @@ export function DominoCanvas() {
         }
         engine.seekToProgress(ratio, options);
         syncAllDominoes();
+        towerVisualsDirty = true;
+        wasTowerMotionActive = false;
         const step = engine.step(0);
         const store = useBroadcastStore.getState();
         store.setPhase(step.phase);
@@ -518,6 +526,8 @@ export function DominoCanvas() {
       resetCourse: () => {
         engine.reset();
         syncAllDominoes();
+        towerVisualsDirty = true;
+        wasTowerMotionActive = false;
         cameraDirector.setCourse(activeCourse);
         cameraDirector.setMode(useBroadcastStore.getState().cameraMode);
         useBroadcastStore.getState().resetTelemetry();
@@ -688,27 +698,35 @@ export function DominoCanvas() {
         g.rotation.x = s.tiltAngle;
       }
 
-      // Tower collapse blocks
+      // Tower collapse blocks (only re-upload matrices when dirty or in motion)
       if (gimmickVisuals.towerMesh) {
-        const blocks = solver.getTowerBlocks();
-        for (let i = 0; i < blocks.length; i++) {
-          const b = blocks[i];
-          scratchPos.set(b.position[0], b.position[1], b.position[2]);
-          scratchQuat.set(
-            b.quaternion[0],
-            b.quaternion[1],
-            b.quaternion[2],
-            b.quaternion[3]
-          );
-          if (b.active) {
-            scratchScale.set(b.scale[0], b.scale[1], b.scale[2]);
-          } else {
-            scratchScale.set(0, 0, 0);
-          }
-          scratchMat.compose(scratchPos, scratchQuat, scratchScale);
-          gimmickVisuals.towerMesh.setMatrixAt(i, scratchMat);
+        const motionActive = solver.hasActiveTowerMotion();
+        if (motionActive || wasTowerMotionActive) {
+          towerVisualsDirty = true;
         }
-        gimmickVisuals.towerMesh.instanceMatrix.needsUpdate = true;
+        wasTowerMotionActive = motionActive;
+        if (towerVisualsDirty) {
+          const blocks = solver.getTowerBlocks();
+          for (let i = 0; i < blocks.length; i++) {
+            const b = blocks[i];
+            scratchPos.set(b.position[0], b.position[1], b.position[2]);
+            scratchQuat.set(
+              b.quaternion[0],
+              b.quaternion[1],
+              b.quaternion[2],
+              b.quaternion[3]
+            );
+            if (b.active) {
+              scratchScale.set(b.scale[0], b.scale[1], b.scale[2]);
+            } else {
+              scratchScale.set(0, 0, 0);
+            }
+            scratchMat.compose(scratchPos, scratchQuat, scratchScale);
+            gimmickVisuals.towerMesh.setMatrixAt(i, scratchMat);
+          }
+          gimmickVisuals.towerMesh.instanceMatrix.needsUpdate = true;
+          towerVisualsDirty = false;
+        }
       }
 
       // Confetti ribbons

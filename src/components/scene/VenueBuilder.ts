@@ -163,11 +163,12 @@ export class VenueBuilder {
         step.receiveShadow = true;
         container.add(step);
 
-        // Subtle safety/TV accent strip along top edge
-        const stripGeo = new THREE.BoxGeometry(sx * 0.98, Math.min(0.05, sy * 0.16), sz * 0.98);
+        // Subtle brushed-brass accent collar just below top face (never coplanar)
+        const stripH = Math.min(0.05, sy * 0.16);
+        const stripGeo = new THREE.BoxGeometry(sx * 1.01, stripH, sz * 1.01);
         this.propDisposables.push(stripGeo);
         const strip = new THREE.Mesh(stripGeo, trimMat);
-        strip.position.y = sy * 0.5 - Math.min(0.025, sy * 0.08);
+        strip.position.y = sy * 0.5 - stripH * 0.5 - 0.006;
         strip.receiveShadow = true;
         container.add(strip);
         break;
@@ -316,10 +317,11 @@ export class VenueBuilder {
         container.add(body);
 
         const trimH = Math.min(0.12, sy * 0.18);
-        const trimGeo = new THREE.BoxGeometry(sx * 1.05, trimH, sz * 1.05);
+        const trimGeo = new THREE.BoxGeometry(sx * 1.04, trimH, sz * 1.04);
         this.propDisposables.push(trimGeo);
         const trim = new THREE.Mesh(trimGeo, goldMat);
-        trim.position.y = sy * 0.5 - trimH * 0.5;
+        // Offset collar slightly below body top so top faces are never coplanar
+        trim.position.y = sy * 0.5 - trimH * 0.5 - 0.008;
         trim.castShadow = true;
         trim.receiveShadow = true;
         container.add(trim);
