@@ -10,10 +10,10 @@
 - **3D 屋外パビリオン & 風景テーマ (`昼` / `夕暮れ` / `夜`)**:
   - 開放的な木製展示テラス＆石灰岩プロムナードを囲む、パノラマスカイドーム・流れる雲・遠景の山並み＆冠雪の富士山・渓谷湖・松＆桜公園・石灯籠・舞い散る桜の花びら（`SceneryBuilder`）。
   - `カメラ調整` パネル内の `風景` セレクターで **`昼` (`day`) / `夕暮れ` (`sunset`) / `夜` (`night`)** をリアルタイム切替（空模様・太陽／月・長影・石灯籠の灯りが連動）。
-- **面取り木製ドミノ & 崩壊する建造物 / 世界遺産ランドマーク**:
+- **面取り木製ドミノ & 6 種の物理崩壊カラクリ / 世界遺産ランドマーク**:
   - Three.js の `THREE.InstancedMesh` と面取り加工ジオメトリ＋木目バンプマップにより、10,000〜19,000 枚超の木製ドミノをリアルな質感で描画。
-  - `GimmickSolver` による**8 大ドミノ建造物連続崩壊**（京都の大鳥居・五重塔・姫路城・ギザの大ピラミッド・ローマのコロッセオ・パリの凱旋門・エッフェル塔・東京タワー、計 2,739 ブロックが下層から崩落して次段を起動）。
-  - `LandmarkBuilder` による 19 種の建築ジオラマ 58 基（`world-heritage` コース）。
+  - `MechanismBuilder` & 二段階物理ソルバー（`GimmickSolver`）による **6 種の物理カラクリ崩壊ギミック**（`button_hammer` スイッチ連動ハンマー、`spring_piston` バネ式ピストン、`wrecking_ball` 鉄球クレーン、`catapult_boulder` カタパルト投石、`battering_ram` 破城槌、`drop_weight_pulley` 滑車落とし錘）が作動→衝撃→連鎖崩壊をリアルに演出（専用駆動音＋木製崩壊音付き）。
+  - **8 大ドミノ建造物連続崩壊**（京都の大鳥居・五重塔・姫路城・ギザの大ピラミッド・ローマのコロッセオ・パリの凱旋門・エッフェル塔・東京タワー、計 2,739 ブロック）および `LandmarkBuilder` による 19 種の建築ジオラマ 58 基（`world-heritage` コース）。
 - **物理リアリズム & 交差ゼロのハイブリッド連鎖**:
   - 二分木 Y 字分岐・合流（`addMultiLaneSection`）、スパイラル越え木製立体高架橋（`addSpiralAndTower`）、斜め V 字フィーダーバーからの壁画一斉倒し（`addMural`）により平面上の不自然な交差や重なりを排除。
   - 隣枚間隔に応じた幾何学的寄りかかり停止角＋硬木マイクロバウンス、および**鉄球転がし (`ball_run`)**・**シーソー (`seesaw`)**・**タワー崩壊 (`tower_collapse`)**・**紙吹雪 (`confetti`)** を専用ソルバーで演出。
@@ -73,12 +73,13 @@ src/
 │   └── index.ts                     # COURSE_PRESETS / buildCourse()
 ├── engine/
 │   ├── SimulationEngine.ts          # ハイブリッド連鎖物理・BroadcastEvent 発行
-│   ├── GimmickSolver.ts             # 8大ドミノ建造物崩壊・鉄球・シーソー・タワー崩壊・紙吹雪ソルバー
+│   ├── GimmickSolver.ts             # 6種崩壊カラクリ二段階物理・8大建造物・鉄球・シーソー・紙吹雪
 │   └── CameraDirector.ts            # 自動カメラワーク・追従・俯瞰・スローモーション制御
-├── audio/AudioEngine.ts             # Web Audio API 連鎖打撃音・SE・BGM 合成
+├── audio/AudioEngine.ts             # Web Audio API 連鎖打撃音・カラクリ駆動音・SE・BGM 合成
 └── components/
     ├── scene/
     │   ├── SceneryBuilder.ts        # パノラマ空・雲・遠景富士＆山並み・湖・桜公園・石灯籠
+    │   ├── MechanismBuilder.ts      # 6種の3D物理カラクリ装置（ハンマー/ピストン/鉄球/投石/破城槌/滑車）
     │   ├── LandmarkBuilder.ts       # 19種・58基の世界遺産＆日本名所3Dジオラマ生成
     │   ├── VenueBuilder.ts          # 開放木製展示テラス・石灰岩プロムナード・昼/夕暮れ/夜ライティング
     │   └── DominoCanvas.tsx         # Three.js 描画ループ & エンジン統合

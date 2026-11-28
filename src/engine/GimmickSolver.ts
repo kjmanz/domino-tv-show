@@ -1,4 +1,24 @@
-import type { GimmickDefinition, MonumentShape } from '../types/domino';
+import type {
+  CollapseMechanism,
+  GimmickDefinition,
+  MonumentShape,
+} from '../types/domino';
+
+export interface MechanismRenderState {
+  id: string;
+  mechanism: CollapseMechanism;
+  origin: [number, number, number];
+  directionYaw: number;
+  scale: number;
+  triggerOffset: number;
+  impactOffset: number;
+  phase: 'armed' | 'acting' | 'impacted';
+  progress: number;
+  buttonPress: number;
+  postImpact: number;
+  projectilePosition?: [number, number, number];
+  projectileSpin?: number;
+}
 
 export interface BallRenderState {
   id: string;
@@ -75,10 +95,18 @@ interface TowerSim {
   origin: [number, number, number];
   radius: number;
   shape: MonumentShape;
+  mechanism?: CollapseMechanism;
   directionYaw: number;
   scale: number;
   maxHeight: number;
   footprintRadius: number;
+  triggerOffset: number;
+  impactOffset: number;
+  mechPhase: 'armed' | 'acting' | 'impacted';
+  mechElapsed: number;
+  impactTime: number;
+  postImpactElapsed: number;
+  collapseStarted: boolean;
   blocks: TowerBlockSim[];
   triggered: boolean;
   targetFired: boolean;
@@ -107,6 +135,15 @@ interface ConfettiSim {
 
 const TOWER_BLOCK_COUNT = 72;
 const CONFETTI_PARTICLE_COUNT = 360;
+
+const MECHANISM_IMPACT_TIMES: Record<CollapseMechanism, number> = {
+  button_hammer: 0.52,
+  spring_piston: 0.36,
+  wrecking_ball: 0.66,
+  catapult_boulder: 0.68,
+  battering_ram: 0.6,
+  drop_weight_pulley: 0.56,
+};
 
 const TOWER_PALETTE = [
   0xf2ece1,
@@ -269,6 +306,8 @@ export class GimmickSolver {
           const scale = def.monumentScale ?? 1.0;
           const directionYaw = def.directionYaw ?? 0;
           const radius = def.towerRadius ?? 1.5;
+          const mechanism = def.collapseMechanism;
+          const impactTime = mechanism ? MECHANISM_IMPACT_TIMES[mechanism] : 0;
 
           const built =
             shape === 'cylinder_tower'
@@ -279,15 +318,30 @@ export class GimmickSolver {
                 }
               : this.buildMonumentBlocks(shape, def.origin, directionYaw, scale);
 
+          const triggerOffset =
+            shape !== 'cylinder_tower' ? 8.2 * scale : 2.0;
+          const impactOffset =
+            shape !== 'cylinder_tower'
+              ? Math.min(6.2, Math.max(3.8, built.footprintRadius * 0.85))
+              : Math.max(0.95, radius * 0.85);
+
           this.towers.push({
             def,
             origin: [...def.origin],
             radius,
             shape,
+            mechanism,
             directionYaw,
             scale,
             maxHeight: built.maxHeight,
             footprintRadius: built.footprintRadius,
+            triggerOffset,
+            impactOffset,
+            mechPhase: 'armed',
+            mechElapsed: 0,
+            impactTime,
+            postImpactElapsed: 0,
+            collapseStarted: false,
             blocks: built.blocks,
             triggered: false,
             targetFired: false,
@@ -995,6 +1049,10 @@ export class GimmickSolver {
         tower.targetFired = true;
         tower.settled = true;
         tower.elapsed = 3.0;
+        tower.mechPhase = 'impacted';
+        tower.mechElapsed = tower.impactTime;
+        tower.postImpactElapsed = 2.0;
+        tower.collapseStarted = true;
         const rng = createSeededRng(hashString(tower.def.id) ^ 0x517cc1b7);
         const podiumRadius = tower.radius * 1.12;
 
@@ -1063,55 +1121,17 @@ export class GimmickSolver {
       if (!tower || tower.triggered) return;
       tower.triggered = true;
       tower.elapsed = 0;
-      const rng = createSeededRng(hashString(tower.def.id) ^ 0x9e3779b9);
+      tower.mechElapsed = 0;
+      tower.postImpactElapsed = 0;
 
-      if (tower.shape === 'cylinder_tower') {
-        for (const block of tower.blocks) {
-          const dx = block.position[0] - tower.origin[0];
-          const dz = block.position[2] - tower.origin[2];
-          const dist = Math.max(0.2, Math.hypot(dx, dz));
-          const nx = dx / dist;
-          const nz = dz / dist;
-          const heightFactor = 0.7 + ((block.position[1] - tower.origin[1]) / 4.5) * 0.6;
-          const radialSpeed = (3.4 + rng() * 3.8) * heightFactor;
-          const tangentSpeed = (rng() - 0.5) * 2.8;
-
-          block.velocity[0] = nx * radialSpeed - nz * tangentSpeed;
-          block.velocity[1] = 2.0 + rng() * 4.2;
-          block.velocity[2] = nz * radialSpeed + nx * tangentSpeed;
-          block.angularVelocity[0] = (rng() - 0.5) * 10.5;
-          block.angularVelocity[1] = (rng() - 0.5) * 8.5;
-          block.angularVelocity[2] = (rng() - 0.5) * 10.5;
-        }
+      if (tower.mechanism) {
+        // Two-phase sync: mechanism acts first; blocks remain standing until impact
+        tower.mechPhase = 'acting';
+        tower.collapseStarted = false;
       } else {
-        const fx = Math.sin(tower.directionYaw);
-        const fz = Math.cos(tower.directionYaw);
-        const invMaxH = 1 / Math.max(1, tower.maxHeight);
-
-        for (const block of tower.blocks) {
-          const dx = block.position[0] - tower.origin[0];
-          const dz = block.position[2] - tower.origin[2];
-          const dist = Math.max(0.2, Math.hypot(dx, dz));
-          const nx = dx / dist;
-          const nz = dz / dist;
-          const heightRatio = Math.max(
-            0,
-            Math.min(1, (block.position[1] - tower.origin[1]) * invMaxH)
-          );
-
-          // Bottom-up structural buckling: foundation kicks out first, upper tiers avalanche
-          block.delay = Math.max(0, heightRatio * 0.34 + rng() * 0.08);
-
-          const forwardSpeed = 1.8 + rng() * 2.7;
-          const radialSpeed = 1.5 + rng() * 2.7;
-
-          block.velocity[0] = fx * forwardSpeed + nx * radialSpeed;
-          block.velocity[1] = 0.3 + rng() * 1.1;
-          block.velocity[2] = fz * forwardSpeed + nz * radialSpeed;
-          block.angularVelocity[0] = (rng() - 0.5) * 9.5;
-          block.angularVelocity[1] = (rng() - 0.5) * 7.5;
-          block.angularVelocity[2] = (rng() - 0.5) * 9.5;
-        }
+        tower.mechPhase = 'impacted';
+        tower.collapseStarted = true;
+        this.initTowerCollapseVelocities(tower);
       }
     } else if (entry.kind === 'confetti') {
       const confetti = this.confettis[entry.index];
@@ -1124,17 +1144,85 @@ export class GimmickSolver {
     }
   }
 
+  private initTowerCollapseVelocities(tower: TowerSim): void {
+    const rng = createSeededRng(hashString(tower.def.id) ^ 0x9e3779b9);
+
+    if (tower.shape === 'cylinder_tower') {
+      for (const block of tower.blocks) {
+        const dx = block.position[0] - tower.origin[0];
+        const dz = block.position[2] - tower.origin[2];
+        const dist = Math.max(0.2, Math.hypot(dx, dz));
+        const nx = dx / dist;
+        const nz = dz / dist;
+        const heightFactor =
+          0.7 + ((block.position[1] - tower.origin[1]) / 4.5) * 0.6;
+        const radialSpeed = (3.4 + rng() * 3.8) * heightFactor;
+        const tangentSpeed = (rng() - 0.5) * 2.8;
+
+        block.velocity[0] = nx * radialSpeed - nz * tangentSpeed;
+        block.velocity[1] = 2.0 + rng() * 4.2;
+        block.velocity[2] = nz * radialSpeed + nx * tangentSpeed;
+        block.angularVelocity[0] = (rng() - 0.5) * 10.5;
+        block.angularVelocity[1] = (rng() - 0.5) * 8.5;
+        block.angularVelocity[2] = (rng() - 0.5) * 10.5;
+      }
+      return;
+    }
+
+    const fx = Math.sin(tower.directionYaw);
+    const fz = Math.cos(tower.directionYaw);
+    const impactX = tower.origin[0] - fx * tower.impactOffset;
+    const impactZ = tower.origin[2] - fz * tower.impactOffset;
+    const invMaxH = 1 / Math.max(1, tower.maxHeight);
+    const invSpan = 1 / Math.max(1, tower.footprintRadius * 2.1);
+
+    for (const block of tower.blocks) {
+      const ix = block.position[0] - impactX;
+      const iz = block.position[2] - impactZ;
+      const impactDist = Math.hypot(ix, iz);
+      const normDist = Math.min(1, impactDist * invSpan);
+      const dirX = ix / Math.max(0.3, impactDist);
+      const dirZ = iz / Math.max(0.3, impactDist);
+      const heightRatio = Math.max(
+        0,
+        Math.min(1, (block.position[1] - tower.origin[1]) * invMaxH)
+      );
+
+      // Struck front kicks out first; upper and far tiers buckle & avalanche
+      block.delay = Math.max(
+        0,
+        normDist * 0.24 + heightRatio * 0.22 + rng() * 0.06
+      );
+
+      const forwardSpeed = 2.0 + rng() * 2.8;
+      const outwardSpeed = 1.6 + rng() * 2.6;
+
+      block.velocity[0] = fx * forwardSpeed + dirX * outwardSpeed;
+      block.velocity[1] = 0.35 + rng() * 1.15;
+      block.velocity[2] = fz * forwardSpeed + dirZ * outwardSpeed;
+      block.angularVelocity[0] = (rng() - 0.5) * 9.5;
+      block.angularVelocity[1] = (rng() - 0.5) * 7.5;
+      block.angularVelocity[2] = (rng() - 0.5) * 9.5;
+    }
+  }
+
   public update(
     dt: number,
     onTargetTriggered: (targetDominoId: number) => void,
-    onGimmickEvent?: (gimmick: GimmickDefinition) => void
+    onGimmickEvent?: (gimmick: GimmickDefinition) => void,
+    onMechanismImpact?: (gimmick: GimmickDefinition) => void
   ): void {
     if (dt <= 0) return;
     const clampedDt = Math.min(dt, 0.05);
 
     this.updateBalls(clampedDt, onTargetTriggered, onGimmickEvent);
     this.updateSeesaws(clampedDt, onTargetTriggered, onGimmickEvent);
-    this.updateTowers(clampedDt, onTargetTriggered, onGimmickEvent);
+    this.updateTowers(
+      clampedDt,
+      onTargetTriggered,
+      onGimmickEvent,
+      onMechanismImpact
+    );
     this.updateConfetti(clampedDt);
   }
 
@@ -1215,13 +1303,31 @@ export class GimmickSolver {
   private updateTowers(
     dt: number,
     onTargetTriggered: (targetDominoId: number) => void,
-    onGimmickEvent?: (gimmick: GimmickDefinition) => void
+    onGimmickEvent?: (gimmick: GimmickDefinition) => void,
+    onMechanismImpact?: (gimmick: GimmickDefinition) => void
   ): void {
     for (const tower of this.towers) {
-      if (!tower.triggered || tower.settled) continue;
+      if (!tower.triggered) continue;
+
+      if (!tower.collapseStarted) {
+        tower.mechElapsed += dt;
+        if (tower.mechElapsed >= tower.impactTime) {
+          tower.mechPhase = 'impacted';
+          tower.collapseStarted = true;
+          tower.elapsed = 0;
+          tower.postImpactElapsed = 0;
+          this.initTowerCollapseVelocities(tower);
+          onMechanismImpact?.(tower.def);
+        } else {
+          continue;
+        }
+      }
+
+      tower.postImpactElapsed += dt;
+      if (tower.settled) continue;
 
       const isMonument = tower.shape !== 'cylinder_tower';
-      const targetFireDelay = isMonument ? 0.9 : 0.65;
+      const targetFireDelay = isMonument ? 0.85 : 0.65;
 
       tower.elapsed += dt;
       if (!tower.targetFired && tower.elapsed >= targetFireDelay) {
@@ -1345,13 +1451,125 @@ export class GimmickSolver {
   }
 
   /**
-   * Returns true iff any tower/monument is currently mid-collapse.
+   * Returns true iff any tower/monument or collapse mechanism is currently active.
    */
   public hasActiveTowerMotion(): boolean {
     for (const tower of this.towers) {
-      if (tower.triggered && !tower.settled) return true;
+      if (
+        tower.triggered &&
+        (!tower.settled || tower.postImpactElapsed < 1.2)
+      ) {
+        return true;
+      }
     }
     return false;
+  }
+
+  public getMechanismStates(): MechanismRenderState[] {
+    const states: MechanismRenderState[] = [];
+
+    for (const tower of this.towers) {
+      if (!tower.mechanism) continue;
+
+      const progress =
+        tower.mechPhase === 'armed'
+          ? 0
+          : tower.mechPhase === 'acting'
+            ? Math.min(1, tower.mechElapsed / Math.max(0.01, tower.impactTime))
+            : 1;
+
+      const totalActed =
+        tower.mechPhase === 'armed'
+          ? 0
+          : tower.mechPhase === 'acting'
+            ? tower.mechElapsed
+            : tower.impactTime + tower.postImpactElapsed;
+      const buttonPress = Math.min(1, totalActed / 0.14);
+      const postImpact =
+        tower.mechPhase === 'impacted' ? tower.postImpactElapsed : 0;
+
+      let projectilePosition: [number, number, number] | undefined;
+      let projectileSpin: number | undefined;
+
+      if (tower.mechanism === 'catapult_boulder') {
+        const fx = Math.sin(tower.directionYaw);
+        const fz = Math.cos(tower.directionYaw);
+        const s = tower.scale;
+        const launchDist = tower.triggerOffset - 1.4 * s;
+        const startX = tower.origin[0] - fx * launchDist;
+        const startY = tower.origin[1] + 1.45 * s;
+        const startZ = tower.origin[2] - fz * launchDist;
+
+        const impactX = tower.origin[0] - fx * tower.impactOffset;
+        const impactY = tower.origin[1] + 3.2 * s;
+        const impactZ = tower.origin[2] - fz * tower.impactOffset;
+
+        if (tower.mechPhase === 'armed') {
+          projectilePosition = [
+            startX - fx * 0.65 * s,
+            tower.origin[1] + 1.05 * s,
+            startZ - fz * 0.65 * s,
+          ];
+          projectileSpin = 0;
+        } else if (tower.mechPhase === 'acting') {
+          if (progress < 0.08) {
+            const k = progress / 0.08;
+            projectilePosition = [
+              startX - fx * 0.65 * s * (1 - k),
+              tower.origin[1] + (1.05 + 0.4 * k) * s,
+              startZ - fz * 0.65 * s * (1 - k),
+            ];
+            projectileSpin = k * 0.5;
+          } else {
+            const u = Math.min(1, (progress - 0.08) / 0.92);
+            const arc = 4.0 * (3.6 * s) * u * (1 - u);
+            projectilePosition = [
+              startX + (impactX - startX) * u,
+              startY + (impactY - startY) * u + arc,
+              startZ + (impactZ - startZ) * u,
+            ];
+            projectileSpin = 0.5 + u * 8.5;
+          }
+        } else {
+          // Post-impact: boulder drops & rolls onto floor cleanly
+          const t = Math.min(1.6, postImpact);
+          const settleY = tower.origin[1] + 0.52 * s;
+          const dropU = Math.min(1, t / 0.42);
+          let py = impactY + (settleY - impactY) * dropU * dropU;
+          if (t > 0.42 && t < 0.85) {
+            const bu = (t - 0.42) / 0.43;
+            py = settleY + Math.sin(bu * Math.PI) * 0.55 * s;
+          } else if (t >= 0.85) {
+            py = settleY;
+          }
+          const rollFwd = Math.min(2.2 * s, t * 1.45 * s);
+          projectilePosition = [
+            impactX + fx * rollFwd,
+            py,
+            impactZ + fz * rollFwd,
+          ];
+          projectileSpin = 9.0 + t * 3.2;
+        }
+      }
+
+      states.push({
+        id: tower.def.id,
+        mechanism: tower.mechanism,
+        origin: [...tower.origin],
+        directionYaw: tower.directionYaw,
+        scale: tower.scale,
+        triggerOffset: tower.triggerOffset,
+        impactOffset: tower.impactOffset,
+        phase: tower.mechPhase,
+        progress,
+        buttonPress,
+        postImpact,
+        projectilePosition,
+        projectileSpin,
+      });
+    }
+
+    return states;
   }
 
   /**

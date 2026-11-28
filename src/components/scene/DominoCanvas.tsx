@@ -13,6 +13,7 @@ import type {
   SceneryTheme,
 } from '../../types/domino';
 import { LandmarkBuilder } from './LandmarkBuilder';
+import { MechanismBuilder } from './MechanismBuilder';
 import { SceneryBuilder } from './SceneryBuilder';
 import { VenueBuilder } from './VenueBuilder';
 
@@ -383,6 +384,9 @@ export function DominoCanvas() {
     const landmarkBuilder = new LandmarkBuilder();
     scene.add(landmarkBuilder.group);
 
+    const mechanismBuilder = new MechanismBuilder();
+    scene.add(mechanismBuilder.group);
+
     const applySceneryTheme = (theme: SceneryTheme) => {
       venue.setSceneryTheme(theme);
       scenery.setTheme(theme);
@@ -516,10 +520,18 @@ export function DominoCanvas() {
           if (event.gimmick.type === 'ball_run' || event.gimmick.type === 'seesaw') {
             audioEngine.playBallClank();
           } else if (event.gimmick.type === 'tower_collapse') {
-            audioEngine.playTowerCrash();
+            if (event.gimmick.collapseMechanism) {
+              audioEngine.playMechanismTrigger(event.gimmick.collapseMechanism);
+            } else {
+              audioEngine.playTowerCrash();
+            }
           } else if (event.gimmick.type === 'confetti') {
             audioEngine.playFanfare();
           }
+          break;
+        }
+        case 'GIMMICK_IMPACT': {
+          audioEngine.playTowerCrash();
           break;
         }
         case 'COURSE_COMPLETED': {
@@ -553,6 +565,7 @@ export function DominoCanvas() {
       engine = new SimulationEngine(course, handleBroadcastEvent);
       engine.setShowMode(useBroadcastStore.getState().showMode);
       gimmickVisuals = buildGimmickVisuals(scene, engine, woodBumpMap);
+      mechanismBuilder.build(engine.getGimmickSolver().getMechanismStates());
       towerVisualsDirty = true;
       wasTowerMotionActive = false;
 
@@ -824,6 +837,9 @@ export function DominoCanvas() {
         g.rotation.x = s.tiltAngle;
       }
 
+      // Collapse mechanisms
+      mechanismBuilder.sync(solver.getMechanismStates());
+
       // Tower collapse blocks (only re-upload matrices when dirty or in motion)
       if (gimmickVisuals.towerMesh) {
         const motionActive = solver.hasActiveTowerMotion();
@@ -1009,6 +1025,7 @@ export function DominoCanvas() {
       controls.dispose();
       audioEngine.dispose();
       landmarkBuilder.dispose();
+      mechanismBuilder.dispose();
       scenery.dispose();
       venue.dispose();
       disposeGimmickVisuals(scene, gimmickVisuals);

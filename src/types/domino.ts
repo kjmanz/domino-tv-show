@@ -95,6 +95,14 @@ export type MonumentShape =
   | 'eiffel_monument'
   | 'tokyo_tower_monument';
 
+export type CollapseMechanism =
+  | 'button_hammer'
+  | 'spring_piston'
+  | 'wrecking_ball'
+  | 'catapult_boulder'
+  | 'battering_ram'
+  | 'drop_weight_pulley';
+
 export interface GimmickDefinition {
   id: string;
   type: 'ball_run' | 'seesaw' | 'tower_collapse' | 'confetti';
@@ -107,6 +115,7 @@ export interface GimmickDefinition {
   towerLayers?: number;
   monumentShape?: MonumentShape;
   monumentScale?: number;
+  collapseMechanism?: CollapseMechanism;
 }
 
 export type LandmarkType =
@@ -201,6 +210,10 @@ export type BroadcastEvent =
     }
   | {
       type: 'GIMMICK_TRIGGERED';
+      gimmick: GimmickDefinition;
+    }
+  | {
+      type: 'GIMMICK_IMPACT';
       gimmick: GimmickDefinition;
     }
   | {

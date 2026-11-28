@@ -1101,8 +1101,10 @@ export class CourseBuilder {
       triggerDominoId: triggerId,
       targetDominoId: targetId,
       origin: [center[0], podiumHeight, center[2]],
+      directionYaw: inwardYaw,
       towerRadius,
       towerLayers,
+      collapseMechanism: 'button_hammer',
     });
 
     const bridgeEndX = center[0] - outerRadius - 1.6;

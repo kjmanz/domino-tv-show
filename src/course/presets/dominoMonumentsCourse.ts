@@ -1,4 +1,4 @@
-import type { CourseDefinition, MonumentShape } from '../../types/domino';
+import type { CollapseMechanism, CourseDefinition, MonumentShape } from '../../types/domino';
 import {
   CourseBuilder,
   DOMINO_STEP,
@@ -68,6 +68,7 @@ function addSerpentineBlock(
 interface MonumentSectionConfig {
   gimmickId: string;
   shape: MonumentShape;
+  collapseMechanism: CollapseMechanism;
   origin: Vec3;
   directionYaw: number;
   padSize: number;
@@ -139,15 +140,20 @@ function addMonumentCollapseSection(
   const cueDominoId = candidatePool[cueIdx] ?? approachRun.firstId;
 
   const side = cfg.cameraSideSign ?? 1;
-  const camBack = 15.5;
-  const camSide = 16.5 * side;
-  const camHeight = Math.max(10.0, Math.min(16.0, 8.5 + cfg.monumentHeight * 0.42));
+  const camBack = 15.0;
+  const camSide = 16.0 * side;
+  const camHeight = Math.max(9.5, Math.min(15.5, 7.5 + cfg.monumentHeight * 0.38));
   const camPos: Vec3 = [
     cfg.origin[0] - fx * camBack + rx * camSide,
     camHeight,
     cfg.origin[2] - fz * camBack + rz * camSide,
   ];
-  const lookTarget: Vec3 = [cfg.origin[0], cfg.monumentHeight * 0.35, cfg.origin[2]];
+  // Frame midpoint between mechanism (origin - forward * 4.0) and monument center (origin)
+  const lookTarget: Vec3 = [
+    cfg.origin[0] - fx * 2.0,
+    Math.max(2.0, cfg.monumentHeight * 0.28),
+    cfg.origin[2] - fz * 2.0,
+  ];
 
   b.addCameraCue({
     triggerDominoId: cueDominoId,
@@ -183,6 +189,7 @@ function addMonumentCollapseSection(
     directionYaw: cfg.directionYaw,
     monumentShape: cfg.shape,
     monumentScale: 1.0,
+    collapseMechanism: cfg.collapseMechanism,
   });
 
   // Short outgoing domino run starting from targetId
@@ -283,6 +290,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     {
       gimmickId: 'monument-torii',
       shape: 'torii_monument',
+      collapseMechanism: 'button_hammer',
       origin: [-72, 0, -24],
       directionYaw: 0,
       padSize: 11,
@@ -386,6 +394,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     {
       gimmickId: 'monument-pagoda',
       shape: 'pagoda_monument',
+      collapseMechanism: 'spring_piston',
       origin: [-24, 0, -36],
       directionYaw: Math.PI / 2,
       padSize: 11,
@@ -525,6 +534,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     {
       gimmickId: 'monument-castle',
       shape: 'castle_monument',
+      collapseMechanism: 'wrecking_ball',
       origin: [24, 0, -36],
       directionYaw: Math.PI / 2,
       padSize: 12,
@@ -674,6 +684,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     {
       gimmickId: 'monument-pyramid',
       shape: 'pyramid_monument',
+      collapseMechanism: 'catapult_boulder',
       origin: [72, 0, -30],
       directionYaw: 0,
       padSize: 15,
@@ -811,6 +822,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     {
       gimmickId: 'monument-colosseum',
       shape: 'colosseum_monument',
+      collapseMechanism: 'battering_ram',
       origin: [72, 0, 44],
       directionYaw: -Math.PI / 2,
       padSize: 16,
@@ -919,6 +931,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     {
       gimmickId: 'monument-arc',
       shape: 'arc_monument',
+      collapseMechanism: 'drop_weight_pulley',
       origin: [24, 0, 44],
       directionYaw: -Math.PI / 2,
       padSize: 12,
@@ -1037,6 +1050,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     {
       gimmickId: 'monument-eiffel',
       shape: 'eiffel_monument',
+      collapseMechanism: 'wrecking_ball',
       origin: [-24, 0, 44],
       directionYaw: -Math.PI / 2,
       padSize: 12,
@@ -1120,6 +1134,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     {
       gimmickId: 'monument-tokyo-tower',
       shape: 'tokyo_tower_monument',
+      collapseMechanism: 'button_hammer',
       origin: [-74, 0, 64],
       directionYaw: Math.PI,
       padSize: 12,

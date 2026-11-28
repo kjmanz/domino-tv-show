@@ -1,4 +1,4 @@
-import type { AudioMode } from '../types/domino';
+import type { AudioMode, CollapseMechanism } from '../types/domino';
 
 const MAX_CONCURRENT_CLACKS = 20;
 const CLACK_COOLDOWN_MS = 10;
@@ -223,6 +223,120 @@ export class AudioEngine {
     partials.forEach((freq, i) => {
       this.scheduleTone(freq, 0, 0.24 - i * 0.04, 'sine', 0.1 / (i + 1));
     });
+  }
+
+  public playMechanismTrigger(mechanism?: CollapseMechanism): void {
+    if (
+      this.disposed ||
+      this.mode === 'mute' ||
+      !this.ctx ||
+      !this.dominoBus ||
+      !this.noiseBuffer ||
+      this.ctx.state !== 'running'
+    ) {
+      return;
+    }
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // Crisp mechanical button click / latch pop
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(1120, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(380, now + 0.035);
+    clickGain.gain.setValueAtTime(0.001, now);
+    clickGain.gain.linearRampToValueAtTime(0.18, now + 0.002);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    clickOsc.connect(clickGain);
+    clickGain.connect(this.dominoBus);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.05);
+
+    const tick = ctx.createBufferSource();
+    tick.buffer = this.noiseBuffer;
+    const tickFilter = ctx.createBiquadFilter();
+    tickFilter.type = 'bandpass';
+    tickFilter.frequency.value = 2400;
+    tickFilter.Q.value = 3.0;
+    const tickGain = ctx.createGain();
+    tickGain.gain.setValueAtTime(0.001, now);
+    tickGain.gain.linearRampToValueAtTime(0.15, now + 0.002);
+    tickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+    tick.connect(tickFilter);
+    tickFilter.connect(tickGain);
+    tickGain.connect(this.dominoBus);
+    tick.start(now, 0.1, 0.04);
+
+    // Distinct mechanical actuation accent per mechanism
+    const accent = ctx.createOscillator();
+    const accentGain = ctx.createGain();
+    const t0 = now + 0.04;
+
+    switch (mechanism) {
+      case 'spring_piston': {
+        accent.type = 'triangle';
+        accent.frequency.setValueAtTime(320, t0);
+        accent.frequency.exponentialRampToValueAtTime(620, t0 + 0.08);
+        accent.frequency.exponentialRampToValueAtTime(280, t0 + 0.24);
+        accentGain.gain.setValueAtTime(0.001, t0);
+        accentGain.gain.linearRampToValueAtTime(0.14, t0 + 0.01);
+        accentGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+        break;
+      }
+      case 'wrecking_ball': {
+        accent.type = 'sine';
+        accent.frequency.setValueAtTime(1420, t0);
+        accent.frequency.exponentialRampToValueAtTime(980, t0 + 0.18);
+        accentGain.gain.setValueAtTime(0.001, t0);
+        accentGain.gain.linearRampToValueAtTime(0.1, t0 + 0.005);
+        accentGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+        break;
+      }
+      case 'catapult_boulder': {
+        accent.type = 'sawtooth';
+        accent.frequency.setValueAtTime(175, t0);
+        accent.frequency.exponentialRampToValueAtTime(290, t0 + 0.14);
+        accentGain.gain.setValueAtTime(0.001, t0);
+        accentGain.gain.linearRampToValueAtTime(0.07, t0 + 0.015);
+        accentGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+        break;
+      }
+      case 'battering_ram': {
+        accent.type = 'triangle';
+        accent.frequency.setValueAtTime(145, t0);
+        accent.frequency.exponentialRampToValueAtTime(88, t0 + 0.24);
+        accentGain.gain.setValueAtTime(0.001, t0);
+        accentGain.gain.linearRampToValueAtTime(0.13, t0 + 0.01);
+        accentGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+        break;
+      }
+      case 'drop_weight_pulley': {
+        accent.type = 'sine';
+        accent.frequency.setValueAtTime(880, t0);
+        accent.frequency.exponentialRampToValueAtTime(1280, t0 + 0.16);
+        accentGain.gain.setValueAtTime(0.001, t0);
+        accentGain.gain.linearRampToValueAtTime(0.09, t0 + 0.008);
+        accentGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+        break;
+      }
+      case 'button_hammer':
+      default: {
+        accent.type = 'triangle';
+        accent.frequency.setValueAtTime(230, t0);
+        accent.frequency.exponentialRampToValueAtTime(125, t0 + 0.2);
+        accentGain.gain.setValueAtTime(0.001, t0);
+        accentGain.gain.linearRampToValueAtTime(0.12, t0 + 0.012);
+        accentGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+        break;
+      }
+    }
+
+    accent.connect(accentGain);
+    accentGain.connect(this.dominoBus);
+    accent.start(t0);
+    accent.stop(t0 + 0.28);
   }
 
   public playTowerCrash(): void {

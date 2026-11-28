@@ -793,6 +793,9 @@ export class SimulationEngine {
           if (gimmick.type === 'ball_run' || gimmick.type === 'seesaw') {
             // Target domino tipped above
           }
+        },
+        (gimmick) => {
+          this.onEvent({ type: 'GIMMICK_IMPACT', gimmick });
         }
       );
     }
