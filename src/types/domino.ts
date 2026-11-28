@@ -1,0 +1,172 @@
+export type DominoState = 'standing' | 'falling' | 'fallen';
+
+export type CameraMode = 'tv' | 'drone' | 'overhead' | 'orbit';
+
+export type ShowMode = 'perfect' | 'happening';
+
+export type AudioMode = 'full' | 'domino_only' | 'mute';
+
+export type PlaybackPhase =
+  | 'ready'
+  | 'running'
+  | 'paused'
+  | 'happening_stopped'
+  | 'completed';
+
+export interface DominoInstance {
+  id: number;
+  zoneId: string;
+  /** World coordinates (x, y, z) at the bottom-center pivot of the domino */
+  position: [number, number, number];
+  /** Y-axis rotation [rad] indicating the forward falling direction */
+  yaw: number;
+  /** RGB hex color (0xRRGGBB) */
+  color: number;
+  /** Current collapse state */
+  state: DominoState;
+  /** Current tilt angle [rad] (0 = upright, ~1.35 = leaning on next domino) */
+  angle: number;
+  /** Current angular velocity [rad/s] */
+  angularVelocity: number;
+  /** Downstream domino IDs triggered when this domino tips past threshold */
+  nextIds: number[];
+  /** Optional gimmick ID triggered when this domino falls */
+  triggerGimmickId?: string;
+  /** Marks hero/trigger dominoes such as the golden first domino */
+  isSpecial?: boolean;
+}
+
+export interface CourseProp {
+  id: string;
+  type:
+    | 'stair_step'
+    | 'bridge_deck'
+    | 'pillar'
+    | 'ramp'
+    | 'ball_chute'
+    | 'seesaw_base'
+    | 'podium'
+    | 'mural_frame';
+  position: [number, number, number];
+  size: [number, number, number];
+  rotation?: [number, number, number];
+  color?: number;
+}
+
+export interface ZoneDefinition {
+  id: string;
+  index: number;
+  name: string;
+  subtitle: string;
+  startDominoId: number;
+  endDominoId: number;
+  startPosition: [number, number, number];
+}
+
+export interface CameraCue {
+  triggerDominoId: number;
+  mode: 'chase' | 'fixed' | 'overhead' | 'dramatic_slow';
+  position?: [number, number, number];
+  offset?: [number, number, number];
+  lookAt?: [number, number, number];
+  lookAtOffset?: [number, number, number];
+  transitionSeconds: number;
+  slowMotionScale?: number;
+  slowMotionDurationSec?: number;
+}
+
+export interface CommentaryCue {
+  triggerDominoId: number;
+  text: string;
+  emphasis?: 'normal' | 'highlight' | 'alert';
+  durationMs: number;
+}
+
+export interface GimmickDefinition {
+  id: string;
+  type: 'ball_run' | 'seesaw' | 'tower_collapse' | 'confetti';
+  triggerDominoId: number;
+  targetDominoId?: number;
+  origin: [number, number, number];
+  endPosition?: [number, number, number];
+  directionYaw?: number;
+  towerRadius?: number;
+  towerLayers?: number;
+}
+
+export interface CourseDefinition {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  estimatedDurationSec: number;
+  totalDominoes: number;
+  bounds: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  };
+  zones: ZoneDefinition[];
+  dominoes: DominoInstance[];
+  props: CourseProp[];
+  cameraCues: CameraCue[];
+  commentaryCues: CommentaryCue[];
+  gimmicks: GimmickDefinition[];
+  happeningCandidateIds: number[];
+}
+
+export interface CoursePresetMeta {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  approxDominoes: number;
+  estimatedDurationSec: number;
+  badge: string;
+}
+
+export type BroadcastEvent =
+  | {
+      type: 'DOMINO_FALLEN';
+      dominoId: number;
+      count: number;
+      total: number;
+      position: [number, number, number];
+      zoneId: string;
+    }
+  | {
+      type: 'ZONE_ENTERED';
+      zone: ZoneDefinition;
+    }
+  | {
+      type: 'CAMERA_CUE';
+      cue: CameraCue;
+    }
+  | {
+      type: 'COMMENTARY';
+      cue: CommentaryCue;
+    }
+  | {
+      type: 'HAPPENING_STOPPED';
+      dominoId: number;
+      position: [number, number, number];
+    }
+  | {
+      type: 'GIMMICK_TRIGGERED';
+      gimmick: GimmickDefinition;
+    }
+  | {
+      type: 'COURSE_COMPLETED';
+      elapsedMs: number;
+      rescueCount: number;
+      totalCount: number;
+    };
+
+export interface EngineCommandHandlers {
+  pushFirst: (strength?: number) => void;
+  rescueHappening: () => void;
+  jumpToZone: (zoneId: string) => void;
+  resetCourse: () => void;
+  setCourse: (courseId: string) => void;
+}
