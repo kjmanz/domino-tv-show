@@ -464,7 +464,9 @@ export function ControlDock() {
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15 transition-all group-hover/seek:h-2">
               <div
                 className={`h-full rounded-full bg-amber-300/95 ${
-                  isScrubbing ? 'transition-none' : 'transition-[width] duration-100'
+                  isScrubbing
+                    ? 'transition-none'
+                    : 'transition-[width] duration-100 ease-linear'
                 }`}
                 style={{ width: `${displayPct}%` }}
               />

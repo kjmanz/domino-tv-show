@@ -6,6 +6,7 @@ import type {
   PendulumRenderState,
   XylophoneRenderState,
 } from '../../engine/GimmickSolver';
+import { mergeStaticMeshesInGroup } from './geometryMerge';
 
 interface XylophoneRig {
   ballGroup: THREE.Group;
@@ -400,6 +401,13 @@ export class PitagoraBuilder {
 
     const ballGroup = this.createChromeBall(state.ballRadius);
     holder.add(ballGroup);
+
+    const merged = mergeStaticMeshesInGroup(
+      holder,
+      new Set<THREE.Object3D>([ballGroup, flagPivot, ...bars])
+    );
+    this.disposables.push(...merged);
+
     this.group.add(holder);
 
     return {
@@ -510,6 +518,12 @@ export class PitagoraBuilder {
       state.flagLabel,
       Math.PI * 0.15
     );
+
+    const merged = mergeStaticMeshesInGroup(
+      root,
+      new Set<THREE.Object3D>([flagPivot, ...bobPivots])
+    );
+    this.disposables.push(...merged);
 
     this.group.add(root);
     return { bobPivots, flagPivot };
@@ -629,6 +643,13 @@ export class PitagoraBuilder {
     }
 
     holder.add(cartGroup);
+
+    const merged = mergeStaticMeshesInGroup(
+      holder,
+      new Set<THREE.Object3D>([cartGroup, gateArmPivot])
+    );
+    this.disposables.push(...merged);
+
     this.group.add(holder);
 
     return {
@@ -762,6 +783,13 @@ export class PitagoraBuilder {
 
     const ballGroup = this.createChromeBall(state.ballRadius);
     holder.add(ballGroup);
+
+    const merged = mergeStaticMeshesInGroup(
+      holder,
+      new Set<THREE.Object3D>([ballGroup, flagPivot])
+    );
+    this.disposables.push(...merged);
+
     this.group.add(holder);
 
     return { ballGroup, flagPivot };

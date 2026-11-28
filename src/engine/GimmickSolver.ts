@@ -46,6 +46,14 @@ export interface TowerBlockRenderState {
   active: boolean;
 }
 
+export interface TowerRenderChunk {
+  blocks: readonly TowerBlockRenderState[];
+  origin: [number, number, number];
+  maxHeight: number;
+  footprintRadius: number;
+  moving: boolean;
+}
+
 export interface ConfettiParticleRenderState {
   position: [number, number, number];
   rotation: [number, number, number];
@@ -191,6 +199,7 @@ interface ConfettiSim {
   def: GimmickDefinition;
   particles: ConfettiParticleSim[];
   triggered: boolean;
+  settled: boolean;
   elapsed: number;
 }
 
@@ -521,6 +530,7 @@ export class GimmickSolver {
             def,
             particles,
             triggered: false,
+            settled: false,
             elapsed: 0,
           });
           this.gimmickById.set(def.id, { kind: 'confetti', index });
@@ -1556,6 +1566,7 @@ export class GimmickSolver {
     for (const confetti of this.confettis) {
       if (completedGimmickIds.has(confetti.def.id)) {
         confetti.triggered = true;
+        confetti.settled = true;
         confetti.elapsed = 12.0;
         for (const p of confetti.particles) {
           p.settled = true;
@@ -1670,6 +1681,7 @@ export class GimmickSolver {
       const confetti = this.confettis[entry.index];
       if (!confetti || confetti.triggered) return;
       confetti.triggered = true;
+      confetti.settled = false;
       confetti.elapsed = 0;
       for (const p of confetti.particles) {
         p.active = true;
@@ -2111,11 +2123,13 @@ export class GimmickSolver {
 
   private updateConfetti(dt: number): void {
     for (const confetti of this.confettis) {
-      if (!confetti.triggered) continue;
+      if (!confetti.triggered || confetti.settled) continue;
       confetti.elapsed += dt;
+      let allSettled = true;
 
       for (const p of confetti.particles) {
         if (!p.active || p.settled) continue;
+        allSettled = false;
 
         p.velocity[1] -= 5.8 * dt;
         const airDrag = Math.exp(-1.15 * dt);
@@ -2144,6 +2158,10 @@ export class GimmickSolver {
           p.rotation[0] = Math.PI * 0.5;
           p.settled = true;
         }
+      }
+
+      if (allSettled) {
+        confetti.settled = true;
       }
     }
   }
@@ -2424,6 +2442,94 @@ export class GimmickSolver {
       }
     }
     return false;
+  }
+
+  public getTowerCount(): number {
+    return this.towers.length;
+  }
+
+  public getTowerRenderChunk(index: number): TowerRenderChunk {
+    const tower = this.towers[index];
+    return {
+      blocks: tower.blocks,
+      origin: tower.origin,
+      maxHeight: tower.maxHeight,
+      footprintRadius: tower.footprintRadius,
+      moving:
+        tower.triggered && (!tower.settled || tower.postImpactElapsed < 1.2),
+    };
+  }
+
+  public hasActiveBallOrSeesawMotion(): boolean {
+    for (const ball of this.balls) {
+      if (ball.triggered && !ball.settled) return true;
+    }
+    for (const seesaw of this.seesaws) {
+      if (seesaw.triggered && !seesaw.settled) return true;
+    }
+    return false;
+  }
+
+  public hasActiveMechanismMotion(): boolean {
+    for (const tower of this.towers) {
+      if (!tower.mechanism || !tower.triggered) continue;
+      if (tower.mechPhase === 'acting' || tower.postImpactElapsed < 2.3) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public hasActivePitagoraMotion(): boolean {
+    for (const xylo of this.xylophones) {
+      if (!xylo.triggered) continue;
+      if (!xylo.settled || xylo.flagAngle < xylo.flagTarget - 0.002) return true;
+      for (let i = 0; i < 8; i++) {
+        if (xylo.barBounce[i] > 0.002) return true;
+      }
+    }
+    for (const pend of this.pendulums) {
+      if (!pend.triggered) continue;
+      if (!pend.settled || pend.flagAngle < pend.flagTarget - 0.002) return true;
+    }
+    for (const cart of this.carts) {
+      if (!cart.triggered) continue;
+      if (!cart.settled || cart.gateFlagAngle < cart.gateFlagTarget - 0.002) {
+        return true;
+      }
+    }
+    for (const helix of this.helices) {
+      if (!helix.triggered) continue;
+      if (!helix.settled || helix.flagAngle < helix.flagTarget - 0.002) return true;
+    }
+    return false;
+  }
+
+  public hasActiveConfettiMotion(): boolean {
+    for (const confetti of this.confettis) {
+      if (confetti.triggered && !confetti.settled) return true;
+    }
+    return false;
+  }
+
+  public getConfettiCount(): number {
+    let total = 0;
+    for (const confetti of this.confettis) {
+      total += confetti.particles.length;
+    }
+    return total;
+  }
+
+  public forEachConfettiParticle(
+    cb: (idx: number, particle: ConfettiParticleRenderState) => void
+  ): void {
+    let idx = 0;
+    for (const confetti of this.confettis) {
+      const particles = confetti.particles;
+      for (let i = 0; i < particles.length; i++) {
+        cb(idx++, particles[i]);
+      }
+    }
   }
 
   public getMechanismStates(): MechanismRenderState[] {

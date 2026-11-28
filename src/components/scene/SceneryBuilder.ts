@@ -1,13 +1,24 @@
 import * as THREE from 'three';
 import type { SceneryTheme } from '../../types/domino';
+import { mergeStaticMeshesInGroup } from './geometryMerge';
 import type { VenueBounds } from './VenueBuilder';
 
+interface CloudPuff {
+  offsetX: number;
+  offsetY: number;
+  offsetZ: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+  instanceIndex: number;
+}
+
 interface CloudCluster {
-  group: THREE.Group;
   speed: number;
   baseZ: number;
   x: number;
   y: number;
+  puffs: CloudPuff[];
 }
 
 interface PetalParticle {
@@ -77,6 +88,7 @@ export class SceneryBuilder {
   private readonly petalMat: THREE.MeshBasicMaterial;
 
   private clouds: CloudCluster[] = [];
+  private cloudMesh: THREE.InstancedMesh | null = null;
   private petals: PetalParticle[] = [];
   private petalMesh: THREE.InstancedMesh | null = null;
 
@@ -295,22 +307,29 @@ export class SceneryBuilder {
     const cx = this.center[0];
     const cz = this.center[1];
 
-    // 1. Gently drift clouds
+    // 1. Gently drift clouds (single InstancedMesh)
     const wrapHalf = 420;
-    for (const c of this.clouds) {
-      c.x += c.speed * safeDt;
-      if (c.x > cx + wrapHalf) {
-        c.x = cx - wrapHalf;
+    if (this.cloudMesh && this.clouds.length > 0) {
+      this.scratchQuat.identity();
+      for (const c of this.clouds) {
+        c.x += c.speed * safeDt;
+        if (c.x > cx + wrapHalf) {
+          c.x = cx - wrapHalf;
+        }
+        const cy = c.y + Math.sin(this.clock * 0.25 + c.baseZ * 0.02) * 0.4;
+        for (const p of c.puffs) {
+          this.scratchPos.set(c.x + p.offsetX, cy + p.offsetY, c.baseZ + p.offsetZ);
+          this.scratchScale.set(p.scaleX, p.scaleY, p.scaleZ);
+          this.scratchMat.compose(this.scratchPos, this.scratchQuat, this.scratchScale);
+          this.cloudMesh.setMatrixAt(p.instanceIndex, this.scratchMat);
+        }
       }
-      c.group.position.set(
-        c.x,
-        c.y + Math.sin(this.clock * 0.25 + c.baseZ * 0.02) * 0.4,
-        c.baseZ
-      );
+      this.cloudMesh.instanceMatrix.needsUpdate = true;
     }
 
     // 2. Gently drift sakura petals outside the wooden terrace
     if (this.petalMesh && this.petals.length > 0) {
+      this.scratchScale.set(1, 1, 1);
       const petalSpan = this.arenaSpan * 0.65;
       for (let i = 0; i < this.petals.length; i++) {
         const p = this.petals[i];
@@ -476,6 +495,9 @@ export class SceneryBuilder {
       { count: 22, minR: 255, maxR: 330, minH: 26, maxH: 54, mat: this.mountainMidMat },
     ];
 
+    const mountainGroup = new THREE.Group();
+    mountainGroup.name = 'DistantMountains';
+
     for (const ring of rings) {
       for (let i = 0; i < ring.count; i++) {
         const theta = (i / ring.count) * Math.PI * 2 + (rng() - 0.5) * 0.14;
@@ -497,9 +519,13 @@ export class SceneryBuilder {
         peak.position.set(mx, height * 0.42 - 3, mz);
         peak.rotation.y = rng() * Math.PI;
         peak.scale.set(1.2 + rng() * 0.4, 1, 0.9 + rng() * 0.4);
-        this.envGroup.add(peak);
+        mountainGroup.add(peak);
       }
     }
+
+    const mergedMountains = mergeStaticMeshesInGroup(mountainGroup);
+    this.dynamicDisposables.push(...mergedMountains);
+    this.envGroup.add(mountainGroup);
 
     // Iconic Snow-Capped Mt. Fuji on North Horizon (z ≈ cz - 350, height ≈ 85m)
     const fujiGroup = new THREE.Group();
@@ -531,9 +557,9 @@ export class SceneryBuilder {
 
     this.clouds = [];
     const cloudCount = 30;
+    let totalPuffs = 0;
 
     for (let i = 0; i < cloudCount; i++) {
-      const cg = new THREE.Group();
       const angle = (i / cloudCount) * Math.PI * 2 + (rng() - 0.5) * 0.25;
       const dist = 165 + rng() * 220;
       const x = cx + Math.cos(angle) * dist;
@@ -541,25 +567,53 @@ export class SceneryBuilder {
       const y = 66 + rng() * 48;
 
       const puffCount = 2 + Math.floor(rng() * 2);
+      const puffs: CloudPuff[] = [];
       for (let p = 0; p < puffCount; p++) {
-        const puff = new THREE.Mesh(puffGeo, this.cloudMat);
-        const sx = 12 + rng() * 16;
-        const sy = 4.2 + rng() * 3.8;
-        const sz = 8 + rng() * 9;
-        puff.scale.set(sx, sy, sz);
-        puff.position.set((p - 0.5) * 11, (rng() - 0.5) * 2.2, (rng() - 0.5) * 5);
-        cg.add(puff);
+        const scaleX = 12 + rng() * 16;
+        const scaleY = 4.2 + rng() * 3.8;
+        const scaleZ = 8 + rng() * 9;
+        puffs.push({
+          offsetX: (p - 0.5) * 11,
+          offsetY: (rng() - 0.5) * 2.2,
+          offsetZ: (rng() - 0.5) * 5,
+          scaleX,
+          scaleY,
+          scaleZ,
+          instanceIndex: totalPuffs++,
+        });
       }
 
-      cg.position.set(x, y, z);
-      this.cloudGroup.add(cg);
       this.clouds.push({
-        group: cg,
         speed: 0.7 + rng() * 1.1,
         baseZ: z,
         x,
         y,
+        puffs,
       });
+    }
+
+    if (totalPuffs > 0) {
+      const mesh = new THREE.InstancedMesh(puffGeo, this.cloudMat, totalPuffs);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = false;
+
+      this.scratchQuat.identity();
+      for (const c of this.clouds) {
+        for (const p of c.puffs) {
+          this.scratchPos.set(c.x + p.offsetX, c.y + p.offsetY, c.baseZ + p.offsetZ);
+          this.scratchScale.set(p.scaleX, p.scaleY, p.scaleZ);
+          this.scratchMat.compose(this.scratchPos, this.scratchQuat, this.scratchScale);
+          mesh.setMatrixAt(p.instanceIndex, this.scratchMat);
+        }
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+
+      this.cloudMesh = mesh;
+      this.dynamicDisposables.push(mesh);
+      this.cloudGroup.add(mesh);
+    } else {
+      this.cloudMesh = null;
     }
   }
 
@@ -629,9 +683,9 @@ export class SceneryBuilder {
       const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, pineSpots.length);
       const tier1Inst = new THREE.InstancedMesh(tier1Geo, foliageMat, pineSpots.length);
       const tier2Inst = new THREE.InstancedMesh(tier2Geo, foliageMat, pineSpots.length);
-      trunkInst.castShadow = true;
-      tier1Inst.castShadow = true;
-      tier2Inst.castShadow = true;
+      trunkInst.castShadow = false;
+      tier1Inst.castShadow = false;
+      tier2Inst.castShadow = false;
       tier1Inst.receiveShadow = true;
       tier2Inst.receiveShadow = true;
 
@@ -659,7 +713,16 @@ export class SceneryBuilder {
       if (tier1Inst.instanceColor) tier1Inst.instanceColor.needsUpdate = true;
       if (tier2Inst.instanceColor) tier2Inst.instanceColor.needsUpdate = true;
 
-      this.dynamicDisposables.push(trunkGeo, trunkMat, tier1Geo, tier2Geo, foliageMat);
+      this.dynamicDisposables.push(
+        trunkGeo,
+        trunkMat,
+        tier1Geo,
+        tier2Geo,
+        foliageMat,
+        trunkInst,
+        tier1Inst,
+        tier2Inst
+      );
       this.floraGroup.add(trunkInst, tier1Inst, tier2Inst);
     }
 
@@ -732,7 +795,14 @@ export class SceneryBuilder {
       canopyInst.instanceMatrix.needsUpdate = true;
       if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
 
-      this.dynamicDisposables.push(trunkGeo, trunkMat, canopyGeo, canopyMat);
+      this.dynamicDisposables.push(
+        trunkGeo,
+        trunkMat,
+        canopyGeo,
+        canopyMat,
+        trunkInst,
+        canopyInst
+      );
       this.floraGroup.add(trunkInst, canopyInst);
     }
 
@@ -779,7 +849,15 @@ export class SceneryBuilder {
     capInst.instanceMatrix.needsUpdate = true;
     coreInst.instanceMatrix.needsUpdate = true;
 
-    this.dynamicDisposables.push(postGeo, capGeo, coreGeo, stoneMat);
+    this.dynamicDisposables.push(
+      postGeo,
+      capGeo,
+      coreGeo,
+      stoneMat,
+      postInst,
+      capInst,
+      coreInst
+    );
     this.floraGroup.add(postInst, capInst, coreInst);
 
     // D. ~150 Gentle Drifting Sakura Petals around the terrace
@@ -787,7 +865,7 @@ export class SceneryBuilder {
     const petalGeo = new THREE.PlaneGeometry(0.26, 0.15);
     this.petalMesh = new THREE.InstancedMesh(petalGeo, this.petalMat, petalCount);
     this.petalMesh.frustumCulled = false;
-    this.dynamicDisposables.push(petalGeo);
+    this.dynamicDisposables.push(petalGeo, this.petalMesh);
     this.floraGroup.add(this.petalMesh);
 
     this.petals = [];
@@ -930,6 +1008,7 @@ export class SceneryBuilder {
       this.cloudGroup.remove(this.cloudGroup.children[0]);
     }
     this.clouds = [];
+    this.cloudMesh = null;
     this.petals = [];
     this.petalMesh = null;
 

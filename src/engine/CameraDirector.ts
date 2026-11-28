@@ -31,9 +31,11 @@ export class CameraDirector {
   private activeCue: CameraCue | null = null;
   private slowMoRemaining = 0;
   private slowMoScale = 1;
+  private currentTimeScale = 1;
 
   private smoothedYaw = 0;
   private anchorYaw = 0;
+  private targetAnchorYaw = 0;
   private anchorYawLocked = false;
   private cueMinDist = Infinity;
   private lastFrontPos: [number, number, number] = [0, 0, 0];
@@ -43,6 +45,8 @@ export class CameraDirector {
   private readonly desiredPos = new THREE.Vector3();
   private readonly desiredLookAt = new THREE.Vector3();
   private readonly currentLookAt = new THREE.Vector3();
+  private readonly posVelocity = new THREE.Vector3();
+  private readonly lookAtVelocity = new THREE.Vector3();
   private initialized = false;
 
   constructor(
@@ -62,12 +66,16 @@ export class CameraDirector {
     this.cueMinDist = Infinity;
     this.slowMoRemaining = 0;
     this.slowMoScale = 1;
+    this.currentTimeScale = 1;
     this.initialized = false;
     this.frontInitialized = false;
+    this.posVelocity.set(0, 0, 0);
+    this.lookAtVelocity.set(0, 0, 0);
 
     const first = course.dominoes[0];
     this.smoothedYaw = first ? first.yaw : 0;
     this.anchorYaw = first ? first.yaw : 0;
+    this.targetAnchorYaw = this.anchorYaw;
     this.anchorYawLocked = true;
 
     if (first) {
@@ -119,8 +127,14 @@ export class CameraDirector {
       this.controls.enabled = true;
       this.controls.target.copy(this.currentLookAt);
       this.controls.update();
+      this.posVelocity.set(0, 0, 0);
+      this.lookAtVelocity.set(0, 0, 0);
     } else if (mode !== 'orbit') {
       this.controls.enabled = false;
+      if (prevMode === 'orbit') {
+        this.posVelocity.set(0, 0, 0);
+        this.lookAtVelocity.set(0, 0, 0);
+      }
     }
   }
 
@@ -136,9 +150,7 @@ export class CameraDirector {
   }
 
   public getTimeScale(): number {
-    return this.settings.autoSlowMo && this.slowMoRemaining > 0
-      ? this.slowMoScale
-      : 1;
+    return this.currentTimeScale;
   }
 
   public update(dt: number, state: CameraUpdateState): void {
@@ -151,6 +163,13 @@ export class CameraDirector {
         this.slowMoScale = 1;
       }
     }
+
+    const targetTimeScale =
+      this.settings.autoSlowMo && this.slowMoRemaining > 0
+        ? this.slowMoScale
+        : 1;
+    this.currentTimeScale +=
+      (targetTimeScale - this.currentTimeScale) * (1 - Math.exp(-7.0 * safeDt));
 
     const fovAlpha = 1 - Math.exp(-6 * safeDt);
     if (Math.abs(this.camera.fov - this.settings.fov) > 0.01) {
@@ -173,7 +192,7 @@ export class CameraDirector {
       state.frontPosition[1] - this.smoothedFront.y,
       state.frontPosition[2] - this.smoothedFront.z
     );
-    if (!this.frontInitialized || distToFront > 18) {
+    if (!this.frontInitialized || distToFront > 45) {
       this.smoothedFront.set(
         state.frontPosition[0],
         state.frontPosition[1],
@@ -181,7 +200,7 @@ export class CameraDirector {
       );
       this.frontInitialized = true;
     } else {
-      const frontAlpha = 1 - Math.exp(-3.0 * this.settings.smoothness * safeDt);
+      const frontAlpha = 1 - Math.exp(-4.2 * this.settings.smoothness * safeDt);
       this.smoothedFront.x +=
         (state.frontPosition[0] - this.smoothedFront.x) * frontAlpha;
       this.smoothedFront.y +=
@@ -198,18 +217,22 @@ export class CameraDirector {
     this.lastFrontPos = trackedFront;
 
     if (!this.anchorYawLocked) {
-      this.anchorYaw = state.frontYaw;
+      this.targetAnchorYaw = state.frontYaw;
       this.anchorYawLocked = true;
     }
+    const anchorDiff = Math.atan2(
+      Math.sin(this.targetAnchorYaw - this.anchorYaw),
+      Math.cos(this.targetAnchorYaw - this.anchorYaw)
+    );
+    this.anchorYaw +=
+      anchorDiff * (1 - Math.exp(-2.6 * this.settings.smoothness * safeDt));
 
-    const maxYawStep = 0.55 * this.settings.smoothness * safeDt;
     const yawDiff = Math.atan2(
       Math.sin(state.frontYaw - this.smoothedYaw),
       Math.cos(state.frontYaw - this.smoothedYaw)
     );
-    const cappedStep =
-      Math.sign(yawDiff) * Math.min(Math.abs(yawDiff), maxYawStep);
-    this.smoothedYaw += cappedStep;
+    this.smoothedYaw +=
+      yawDiff * (1 - Math.exp(-2.4 * this.settings.smoothness * safeDt));
 
     let dampingLambda = 4.2;
 
@@ -298,15 +321,56 @@ export class CameraDirector {
     if (!this.initialized) {
       this.camera.position.copy(this.desiredPos);
       this.currentLookAt.copy(this.desiredLookAt);
+      this.posVelocity.set(0, 0, 0);
+      this.lookAtVelocity.set(0, 0, 0);
       this.initialized = true;
     } else {
-      const alpha = 1 - Math.exp(-effectiveLambda * safeDt);
-      this.camera.position.lerp(this.desiredPos, alpha);
-      this.currentLookAt.lerp(this.desiredLookAt, Math.min(1, alpha * 1.25));
+      this.smoothDampVec3(
+        this.camera.position,
+        this.desiredPos,
+        this.posVelocity,
+        effectiveLambda * 1.45,
+        safeDt
+      );
+      this.smoothDampVec3(
+        this.currentLookAt,
+        this.desiredLookAt,
+        this.lookAtVelocity,
+        effectiveLambda * 1.85,
+        safeDt
+      );
     }
 
     this.controls.target.copy(this.currentLookAt);
     this.camera.lookAt(this.currentLookAt);
+  }
+
+  private smoothDampVec3(
+    current: THREE.Vector3,
+    target: THREE.Vector3,
+    velocity: THREE.Vector3,
+    omega: number,
+    dt: number
+  ): void {
+    if (dt <= 0) return;
+    const w = Math.max(0.1, omega);
+    const exp = Math.exp(-w * dt);
+
+    const cx = current.x - target.x;
+    const cy = current.y - target.y;
+    const cz = current.z - target.z;
+
+    const tx = (velocity.x + w * cx) * dt;
+    const ty = (velocity.y + w * cy) * dt;
+    const tz = (velocity.z + w * cz) * dt;
+
+    velocity.x = (velocity.x - w * tx) * exp;
+    velocity.y = (velocity.y - w * ty) * exp;
+    velocity.z = (velocity.z - w * tz) * exp;
+
+    current.x = target.x + (cx + tx) * exp;
+    current.y = target.y + (cy + ty) * exp;
+    current.z = target.z + (cz + tz) * exp;
   }
 
   private applySettingsTransform(): void {
@@ -426,15 +490,13 @@ export class CameraDirector {
       }
 
       if (cue.lookAt) {
-        if (cueDist < 22) {
-          this.desiredLookAt.set(
-            cue.lookAt[0] * 0.78 + front[0] * 0.22,
-            cue.lookAt[1] * 0.78 + (front[1] + 0.5) * 0.22,
-            cue.lookAt[2] * 0.78 + front[2] * 0.22
-          );
-        } else {
-          this.desiredLookAt.set(cue.lookAt[0], cue.lookAt[1], cue.lookAt[2]);
-        }
+        const u = Math.max(0, Math.min(1, (26 - cueDist) / 12));
+        const blend = u * u * (3 - 2 * u) * 0.22;
+        this.desiredLookAt.set(
+          cue.lookAt[0] * (1 - blend) + front[0] * blend,
+          cue.lookAt[1] * (1 - blend) + (front[1] + 0.5) * blend,
+          cue.lookAt[2] * (1 - blend) + front[2] * blend
+        );
       } else {
         const lo = cue.lookAtOffset ?? [0, 0.5, 0];
         this.desiredLookAt.set(front[0] + lo[0], front[1] + lo[1], front[2] + lo[2]);

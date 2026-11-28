@@ -42,6 +42,10 @@ export class SimulationEngine {
   private readonly commentaryCuesByDomino = new Map<number, CommentaryCue[]>();
 
   private readonly fallingIds = new Set<number>();
+  private readonly activeListBuffer: number[] = [];
+  private readonly dirtyIdsBuffer: number[] = [];
+  private readonly dirtyStamp: Uint32Array;
+  private frameStamp = 0;
   private readonly causalOrder: number[];
   private readonly causalRank: Int32Array;
   private readonly restAngles: Float32Array;
@@ -77,6 +81,7 @@ export class SimulationEngine {
     this.gimmickSolver = new GimmickSolver(course.gimmicks, dominoPositions);
 
     const len = course.dominoes.length;
+    this.dirtyStamp = new Uint32Array(len);
     this.restAngles = new Float32Array(len);
     this.bounceCount = new Uint8Array(len);
     this.propagated = new Uint8Array(len);
@@ -308,8 +313,17 @@ export class SimulationEngine {
     this.currentZone = this.course.zones[0] ?? null;
 
     const first = this.course.dominoes[0];
-    this.frontPosition = first ? [...first.position] : [0, 0, 0];
-    this.frontYaw = first ? first.yaw : 0;
+    if (first) {
+      this.frontPosition[0] = first.position[0];
+      this.frontPosition[1] = first.position[1];
+      this.frontPosition[2] = first.position[2];
+      this.frontYaw = first.yaw;
+    } else {
+      this.frontPosition[0] = 0;
+      this.frontPosition[1] = 0;
+      this.frontPosition[2] = 0;
+      this.frontYaw = 0;
+    }
     this.needsFullSync = true;
 
     this.refreshHappeningSchedule();
@@ -429,7 +443,9 @@ export class SimulationEngine {
 
     const startDomino = this.getDomino(targetZone.startDominoId);
     if (startDomino) {
-      this.frontPosition = [...startDomino.position];
+      this.frontPosition[0] = startDomino.position[0];
+      this.frontPosition[1] = startDomino.position[1];
+      this.frontPosition[2] = startDomino.position[2];
       this.frontYaw = startDomino.yaw;
       this.tipDomino(startDomino.id, 9.6);
     }
@@ -490,9 +506,10 @@ export class SimulationEngine {
       this.fallenCount = len;
       this.currentZone = lastZone;
       this.elapsedMs = this.course.estimatedDurationSec * 1000;
-      this.frontPosition = lastZone
-        ? [...lastZone.startPosition]
-        : [...lastDomino.position];
+      const targetPos = lastZone ? lastZone.startPosition : lastDomino.position;
+      this.frontPosition[0] = targetPos[0];
+      this.frontPosition[1] = targetPos[1];
+      this.frontPosition[2] = targetPos[2];
       this.frontYaw = lastDomino.yaw;
       this.needsFullSync = true;
       this.phase = options?.pause ? 'paused' : 'completed';
@@ -589,14 +606,20 @@ export class SimulationEngine {
         count += 1;
       }
       if (count > 0) {
-        this.frontPosition = [sx / count, sy / count, sz / count];
+        this.frontPosition[0] = sx / count;
+        this.frontPosition[1] = sy / count;
+        this.frontPosition[2] = sz / count;
         this.frontYaw = Math.atan2(sinSum, cosSum);
       } else {
-        this.frontPosition = [...cutNextDomino.position];
+        this.frontPosition[0] = cutNextDomino.position[0];
+        this.frontPosition[1] = cutNextDomino.position[1];
+        this.frontPosition[2] = cutNextDomino.position[2];
         this.frontYaw = cutNextDomino.yaw;
       }
     } else {
-      this.frontPosition = [...cutNextDomino.position];
+      this.frontPosition[0] = cutNextDomino.position[0];
+      this.frontPosition[1] = cutNextDomino.position[1];
+      this.frontPosition[2] = cutNextDomino.position[2];
       this.frontYaw = cutNextDomino.yaw;
     }
 
@@ -683,8 +706,16 @@ export class SimulationEngine {
     }
   }
 
+  private markDirty(dominoId: number): void {
+    const idx = this.idToIndex.get(dominoId);
+    if (idx === undefined) return;
+    if (this.dirtyStamp[idx] !== this.frameStamp) {
+      this.dirtyStamp[idx] = this.frameStamp;
+      this.dirtyIdsBuffer.push(dominoId);
+    }
+  }
+
   public step(dt: number): SimulationStepResult {
-    const dirtySet = new Set<number>();
     const fullSync = this.needsFullSync;
     this.needsFullSync = false;
 
@@ -694,8 +725,9 @@ export class SimulationEngine {
     }
 
     if (this.phase !== 'running' || dt <= 0) {
+      this.dirtyIdsBuffer.length = 0;
       return {
-        dirtyDominoIds: [],
+        dirtyDominoIds: this.dirtyIdsBuffer,
         needsFullSync: fullSync,
         frontPosition: [...this.frontPosition],
         frontYaw: this.frontYaw,
@@ -706,6 +738,14 @@ export class SimulationEngine {
       };
     }
 
+    if (this.frameStamp >= 0xfffffffe) {
+      this.dirtyStamp.fill(0);
+      this.frameStamp = 1;
+    } else {
+      this.frameStamp += 1;
+    }
+    this.dirtyIdsBuffer.length = 0;
+
     const clampedDt = Math.min(dt, 0.25);
     this.elapsedMs += clampedDt * 1000;
 
@@ -714,19 +754,55 @@ export class SimulationEngine {
 
     for (let s = 0; s < subSteps; s++) {
       if (this.phase !== 'running') break;
-      this.stepPhysicsSubstep(subDt, dirtySet);
+      this.stepPhysicsSubstep(subDt);
     }
 
-    const activeBall = this.gimmickSolver.getActiveBallFront();
-    if (activeBall && this.fallingIds.size < 4) {
-      this.frontPosition = activeBall.position;
-      this.frontYaw = activeBall.yaw;
+    if (this.phase === 'running') {
+      const activeBall = this.gimmickSolver.getActiveBallFront();
+      if (activeBall && this.fallingIds.size < 4) {
+        this.frontPosition[0] = activeBall.position[0];
+        this.frontPosition[1] = activeBall.position[1];
+        this.frontPosition[2] = activeBall.position[2];
+        this.frontYaw = activeBall.yaw;
+      } else if (this.fallingIds.size > 0) {
+        let sumW = 0;
+        let sumX = 0;
+        let sumY = 0;
+        let sumZ = 0;
+        let sumSin = 0;
+        let sumCos = 0;
+
+        for (const id of this.fallingIds) {
+          const domino = this.getDomino(id);
+          if (!domino || domino.state !== 'falling') continue;
+          const idx = this.idToIndex.get(id) ?? id;
+          const maxAng = Math.max(0.1, this.restAngles[idx]);
+          const t = Math.max(0, Math.min(1, domino.angle / maxAng));
+          const inv = 1 - t;
+          const w = inv * inv + 0.04;
+
+          sumW += w;
+          sumX += domino.position[0] * w;
+          sumY += domino.position[1] * w;
+          sumZ += domino.position[2] * w;
+          sumSin += Math.sin(domino.yaw) * w;
+          sumCos += Math.cos(domino.yaw) * w;
+        }
+
+        if (sumW > 0) {
+          const invW = 1 / sumW;
+          this.frontPosition[0] = sumX * invW;
+          this.frontPosition[1] = sumY * invW;
+          this.frontPosition[2] = sumZ * invW;
+          this.frontYaw = Math.atan2(sumSin, sumCos);
+        }
+      }
     }
 
     this.checkCompletion(clampedDt);
 
     return {
-      dirtyDominoIds: Array.from(dirtySet),
+      dirtyDominoIds: this.dirtyIdsBuffer,
       needsFullSync: fullSync,
       frontPosition: [...this.frontPosition],
       frontYaw: this.frontYaw,
@@ -737,8 +813,12 @@ export class SimulationEngine {
     };
   }
 
-  private stepPhysicsSubstep(dt: number, dirtySet: Set<number>): void {
-    const activeList = Array.from(this.fallingIds);
+  private stepPhysicsSubstep(dt: number): void {
+    const activeList = this.activeListBuffer;
+    activeList.length = 0;
+    for (const id of this.fallingIds) {
+      activeList.push(id);
+    }
 
     for (let k = 0; k < activeList.length; k++) {
       if (this.phase !== 'running') break;
@@ -757,7 +837,7 @@ export class SimulationEngine {
       const gravityTorque = 32.0 * Math.sin(domino.angle + 0.16);
       domino.angularVelocity += gravityTorque * dt;
       domino.angle += domino.angularVelocity * dt;
-      dirtySet.add(id);
+      this.markDirty(id);
 
       // Propagate impulse once when domino crosses tip threshold
       if (
@@ -771,7 +851,7 @@ export class SimulationEngine {
           dominoId: id,
           count: this.fallenCount,
           total: this.course.totalDominoes,
-          position: [...domino.position],
+          position: domino.position,
           zoneId: domino.zoneId,
         });
 
@@ -797,7 +877,9 @@ export class SimulationEngine {
             if (stalled && stalled.state === 'standing') {
               this.stalledDominoId = nextId;
               this.phase = 'happening_stopped';
-              this.frontPosition = [...stalled.position];
+              this.frontPosition[0] = stalled.position[0];
+              this.frontPosition[1] = stalled.position[1];
+              this.frontPosition[2] = stalled.position[2];
               this.frontYaw = stalled.yaw;
               this.onEvent({
                 type: 'HAPPENING_STOPPED',
@@ -808,7 +890,7 @@ export class SimulationEngine {
             }
           }
 
-          this.tipDomino(nextId, 9.0, dirtySet);
+          this.tipDomino(nextId, 9.0, true);
         }
       }
 
@@ -830,7 +912,7 @@ export class SimulationEngine {
       this.gimmickSolver.update(
         dt,
         (targetDominoId) => {
-          this.tipDomino(targetDominoId, 9.6, dirtySet);
+          this.tipDomino(targetDominoId, 9.6, true);
         },
         (gimmick) => {
           // Optional completion/impact notification from gimmick arrival
@@ -851,7 +933,7 @@ export class SimulationEngine {
   private tipDomino(
     dominoId: number,
     initialAngularVelocity: number,
-    dirtySet?: Set<number>
+    markDirty = false
   ): void {
     const domino = this.getDomino(dominoId);
     if (!domino || domino.state !== 'standing') return;
@@ -861,9 +943,13 @@ export class SimulationEngine {
     this.fallingIds.add(dominoId);
     this.fallenCount += 1;
     this.idleCheckTimer = 0;
-    dirtySet?.add(dominoId);
+    if (markDirty) {
+      this.markDirty(dominoId);
+    }
 
-    this.frontPosition = [...domino.position];
+    this.frontPosition[0] = domino.position[0];
+    this.frontPosition[1] = domino.position[1];
+    this.frontPosition[2] = domino.position[2];
     this.frontYaw = domino.yaw;
 
     const idx = this.idToIndex.get(dominoId) ?? dominoId;

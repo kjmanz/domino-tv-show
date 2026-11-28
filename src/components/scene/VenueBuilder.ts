@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CourseProp, SceneryTheme } from '../../types/domino';
+import { mergeStaticMeshesInGroup } from './geometryMerge';
 
 export interface VenueBounds {
   minX: number;
@@ -51,6 +52,8 @@ export class VenueBuilder {
   private activeLightOffset: [number, number, number] = [38, 58, 34];
   private readonly shadowExtent = 68; // half-width of shadow frustum (~136m total)
   private readonly shadowMapSize = 2048;
+  private lastShadowSnappedX = Number.NaN;
+  private lastShadowSnappedZ = Number.NaN;
 
   constructor(initialBounds?: VenueBounds) {
     this.group.name = 'StudioVenue';
@@ -126,6 +129,8 @@ export class VenueBuilder {
       this.fillLight.intensity = 0.45;
     }
 
+    this.lastShadowSnappedX = Number.NaN;
+    this.lastShadowSnappedZ = Number.NaN;
     const tx = this.keyLight.target.position.x;
     const tz = this.keyLight.target.position.z;
     this.keyLight.position.set(
@@ -141,6 +146,8 @@ export class VenueBuilder {
   public fitToBounds(bounds: VenueBounds): void {
     this.bounds = { ...bounds };
     this.rebuildEnvironment();
+    this.lastShadowSnappedX = Number.NaN;
+    this.lastShadowSnappedZ = Number.NaN;
     const cx = (bounds.minX + bounds.maxX) * 0.5;
     const cz = (bounds.minZ + bounds.maxZ) * 0.5;
     this.updateShadowFocus(cx, cz);
@@ -149,11 +156,22 @@ export class VenueBuilder {
   /**
    * Moves the directional shadow frustum to follow the active camera focus
    * while snapping to shadow-map texels to prevent edge shimmering.
+   * Returns true if the snapped shadow frustum moved and needs a re-render.
    */
-  public updateShadowFocus(focusX: number, focusZ: number): void {
+  public updateShadowFocus(focusX: number, focusZ: number): boolean {
     const texelSize = (this.shadowExtent * 2) / this.shadowMapSize;
     const snappedX = Math.round(focusX / texelSize) * texelSize;
     const snappedZ = Math.round(focusZ / texelSize) * texelSize;
+
+    if (
+      snappedX === this.lastShadowSnappedX &&
+      snappedZ === this.lastShadowSnappedZ
+    ) {
+      return false;
+    }
+
+    this.lastShadowSnappedX = snappedX;
+    this.lastShadowSnappedZ = snappedZ;
 
     this.keyLight.target.position.set(snappedX, 0, snappedZ);
     this.keyLight.target.updateMatrixWorld();
@@ -162,6 +180,7 @@ export class VenueBuilder {
       this.activeLightOffset[1],
       snappedZ + this.activeLightOffset[2]
     );
+    return true;
   }
 
   /**
@@ -177,6 +196,9 @@ export class VenueBuilder {
       const meshGroup = this.createPropObject(prop);
       group.add(meshGroup);
     }
+
+    const merged = mergeStaticMeshesInGroup(group);
+    this.propDisposables.push(...merged);
 
     this.propsGroup = group;
     this.group.add(group);

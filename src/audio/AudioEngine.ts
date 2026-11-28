@@ -4,8 +4,8 @@ import type {
   PitagoraSoundKind,
 } from '../types/domino';
 
-const MAX_CONCURRENT_CLACKS = 20;
-const CLACK_COOLDOWN_MS = 10;
+const MAX_CONCURRENT_CLACKS = 14;
+const CLACK_COOLDOWN_MS = 18;
 
 // C major / uplifting TV special progression frequencies (Hz)
 const BGM_CHORDS_NORMAL = [
@@ -40,6 +40,7 @@ export class AudioEngine {
   private mode: AudioMode = 'full';
   private activeVoices = 0;
   private lastClackMs = 0;
+  private lastCascadeTargetGain = -1;
 
   private bgmPlaying = false;
   private bgmFinale = false;
@@ -181,15 +182,22 @@ export class AudioEngine {
 
   public updateCascadeDensity(activeFallingCount: number): void {
     if (this.disposed || !this.ctx || !this.cascadeGain) return;
-    if (this.mode === 'mute') {
-      this.cascadeGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
-      return;
+    let targetGain = 0;
+    if (this.mode !== 'mute') {
+      // Smooth granular "ザザザーッ" wave layer during dense sections & murals
+      const normalized = Math.max(0, Math.min(1, (activeFallingCount - 8) / 110));
+      targetGain = normalized * normalized * 0.16;
     }
 
-    // Smooth granular "ザザザーッ" wave layer during dense sections & murals
-    const normalized = Math.max(0, Math.min(1, (activeFallingCount - 8) / 110));
-    const targetGain = normalized * normalized * 0.16;
-    this.cascadeGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.08);
+    if (Math.abs(targetGain - this.lastCascadeTargetGain) < 0.001) {
+      return;
+    }
+    this.lastCascadeTargetGain = targetGain;
+    this.cascadeGain.gain.setTargetAtTime(
+      targetGain,
+      this.ctx.currentTime,
+      targetGain === 0 ? 0.06 : 0.08
+    );
   }
 
   public playPush(): void {
@@ -554,6 +562,7 @@ export class AudioEngine {
     this.sfxBgmBus = null;
     this.cascadeGain = null;
     this.noiseBuffer = null;
+    this.lastCascadeTargetGain = -1;
   }
 
   private canPlaySfx(): boolean {
@@ -663,5 +672,6 @@ export class AudioEngine {
     source.start();
     this.cascadeSource = source;
     this.cascadeGain = gain;
+    this.lastCascadeTargetGain = -1;
   }
 }

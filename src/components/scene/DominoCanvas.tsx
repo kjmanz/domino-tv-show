@@ -18,7 +18,8 @@ import { PitagoraBuilder } from './PitagoraBuilder';
 import { SceneryBuilder } from './SceneryBuilder';
 import { VenueBuilder } from './VenueBuilder';
 
-const TELEMETRY_INTERVAL_MS = 80;
+const TELEMETRY_INTERVAL_MS = 100;
+const DOMINO_CHUNK_SIZE = 24;
 const UNIT_SCALE = new THREE.Vector3(1, 1, 1);
 
 function createBeveledDominoGeometry(
@@ -26,32 +27,25 @@ function createBeveledDominoGeometry(
   height = 1.0,
   thickness = 0.14
 ): THREE.BufferGeometry {
-  const bevel = 0.016;
-  const innerW = Math.max(0.05, width - bevel * 2);
-  const innerH = Math.max(0.05, height - bevel * 2);
+  const bevel = 0.015;
+  const hw = Math.max(0.025, (width - bevel * 2) * 0.5);
+  const hh = Math.max(0.025, (height - bevel * 2) * 0.5);
   const innerD = Math.max(0.02, thickness - bevel * 2);
-  const hw = innerW * 0.5;
-  const hh = innerH * 0.5;
-  const r = Math.min(0.014, hw * 0.25, hh * 0.25);
 
   const shape = new THREE.Shape();
-  shape.moveTo(-hw + r, -hh);
-  shape.lineTo(hw - r, -hh);
-  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
-  shape.lineTo(hw, hh - r);
-  shape.quadraticCurveTo(hw, hh, hw - r, hh);
-  shape.lineTo(-hw + r, hh);
-  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
-  shape.lineTo(-hw, -hh + r);
-  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+  shape.moveTo(-hw, -hh);
+  shape.lineTo(hw, -hh);
+  shape.lineTo(hw, hh);
+  shape.lineTo(-hw, hh);
+  shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: innerD,
     bevelEnabled: true,
     bevelSize: bevel,
     bevelThickness: bevel,
-    bevelSegments: 2,
-    curveSegments: 2,
+    bevelSegments: 1,
+    curveSegments: 1,
   });
 
   geo.computeBoundingBox();
@@ -114,11 +108,19 @@ function createWoodGrainBumpTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+interface DominoChunk {
+  mesh: THREE.InstancedMesh;
+  courseIndices: number[];
+  touched: boolean;
+  minDirtyLocal: number;
+  maxDirtyLocal: number;
+}
+
 interface GimmickVisuals {
   group: THREE.Group;
   ballMeshes: THREE.Group[];
   seesawGroups: THREE.Group[];
-  towerMesh: THREE.InstancedMesh | null;
+  towerMeshes: THREE.InstancedMesh[];
   confettiMesh: THREE.InstancedMesh | null;
   disposables: Array<{ dispose: () => void }>;
 }
@@ -225,10 +227,10 @@ function buildGimmickVisuals(
     }
   }
 
-  // 3. InstancedMesh for 72-block tower collapse(s)
-  const towerBlocks = solver.getTowerBlocks();
-  let towerMesh: THREE.InstancedMesh | null = null;
-  if (towerBlocks.length > 0) {
+  // 3. Per-tower InstancedMeshes (frustum-culled individually)
+  const towerCount = solver.getTowerCount();
+  const towerMeshes: THREE.InstancedMesh[] = [];
+  if (towerCount > 0) {
     const blockGeo = new THREE.BoxGeometry(1, 1, 1);
     const blockMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -239,20 +241,38 @@ function buildGimmickVisuals(
     });
     disposables.push(blockGeo, blockMat);
 
-    towerMesh = new THREE.InstancedMesh(blockGeo, blockMat, towerBlocks.length);
-    towerMesh.castShadow = true;
-    towerMesh.receiveShadow = true;
-    towerMesh.frustumCulled = false;
-
     const col = new THREE.Color();
-    for (let i = 0; i < towerBlocks.length; i++) {
-      col.setHex(towerBlocks[i].color);
-      towerMesh.setColorAt(i, col);
+    for (let t = 0; t < towerCount; t++) {
+      const chunk = solver.getTowerRenderChunk(t);
+      const count = chunk.blocks.length;
+      const mesh = new THREE.InstancedMesh(blockGeo, blockMat, Math.max(1, count));
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = true;
+
+      const boundRadius =
+        Math.max(chunk.footprintRadius, chunk.maxHeight) * 2.4 + 8;
+      mesh.boundingSphere = new THREE.Sphere(
+        new THREE.Vector3(
+          chunk.origin[0],
+          chunk.origin[1] + chunk.maxHeight * 0.4,
+          chunk.origin[2]
+        ),
+        boundRadius
+      );
+
+      for (let i = 0; i < count; i++) {
+        col.setHex(chunk.blocks[i].color);
+        mesh.setColorAt(i, col);
+      }
+      if (mesh.instanceColor) {
+        mesh.instanceColor.needsUpdate = true;
+      }
+
+      disposables.push(mesh);
+      group.add(mesh);
+      towerMeshes.push(mesh);
     }
-    if (towerMesh.instanceColor) {
-      towerMesh.instanceColor.needsUpdate = true;
-    }
-    group.add(towerMesh);
   }
 
   // 4. InstancedMesh for 360-ribbon finale confetti
@@ -283,6 +303,7 @@ function buildGimmickVisuals(
     if (confettiMesh.instanceColor) {
       confettiMesh.instanceColor.needsUpdate = true;
     }
+    disposables.push(confettiMesh);
     group.add(confettiMesh);
   }
 
@@ -291,7 +312,7 @@ function buildGimmickVisuals(
     group,
     ballMeshes,
     seesawGroups,
-    towerMesh,
+    towerMeshes,
     confettiMesh,
     disposables,
   };
@@ -309,15 +330,18 @@ export function DominoCanvas() {
     const height = Math.max(1, container.clientHeight);
 
     // 1. Renderer, Scene, Camera, OrbitControls
+    let maxDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let currentDpr = maxDpr;
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(currentDpr);
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -391,9 +415,12 @@ export function DominoCanvas() {
     const pitagoraBuilder = new PitagoraBuilder();
     scene.add(pitagoraBuilder.group);
 
+    let shadowDirty = true;
+
     const applySceneryTheme = (theme: SceneryTheme) => {
       venue.setSceneryTheme(theme);
       scenery.setTheme(theme);
+      shadowDirty = true;
       if (theme === 'day') {
         scene.background = new THREE.Color(0xdce8f4);
         scene.fog = new THREE.FogExp2(0xdce8f4, 0.00105);
@@ -414,8 +441,14 @@ export function DominoCanvas() {
     audioEngine.setMode(initialStore.audioMode);
 
     let activeCourse: CourseDefinition = buildCourse(initialStore.courseId);
-    let dominoIdToInstanceIdx = new Map<number, number>();
-    let dominoMesh: THREE.InstancedMesh | null = null;
+    let dominoIdToCourseIdx = new Map<number, number>();
+    let dominoChunks: DominoChunk[] = [];
+    let courseIdxToChunk = new Int32Array(0);
+    let courseIdxToLocal = new Int32Array(0);
+    const touchedChunksBuffer: DominoChunk[] = [];
+    const dominoGroup = new THREE.Group();
+    dominoGroup.name = 'DominoChunks';
+    scene.add(dominoGroup);
     let gimmickVisuals: GimmickVisuals | null = null;
 
     // Reusable math scratch objects (zero per-frame allocations)
@@ -437,42 +470,105 @@ export function DominoCanvas() {
     };
 
     const syncAllDominoes = () => {
-      if (!dominoMesh) return;
       const list = activeCourse.dominoes;
-      for (let i = 0; i < list.length; i++) {
-        writeDominoMatrix(dominoMesh, i, list[i]);
+      for (let c = 0; c < dominoChunks.length; c++) {
+        const chunk = dominoChunks[c];
+        const indices = chunk.courseIndices;
+        for (let localIdx = 0; localIdx < indices.length; localIdx++) {
+          writeDominoMatrix(chunk.mesh, localIdx, list[indices[localIdx]]);
+        }
+        chunk.mesh.instanceMatrix.clearUpdateRanges();
+        chunk.mesh.instanceMatrix.needsUpdate = true;
+        chunk.touched = false;
       }
-      dominoMesh.instanceMatrix.needsUpdate = true;
+    };
+
+    const disposeDominoChunks = () => {
+      for (let i = 0; i < dominoChunks.length; i++) {
+        const mesh = dominoChunks[i].mesh;
+        dominoGroup.remove(mesh);
+        mesh.dispose();
+      }
+      dominoChunks = [];
     };
 
     const rebuildDominoMesh = (course: CourseDefinition) => {
-      if (dominoMesh) {
-        scene.remove(dominoMesh);
-        dominoMesh.dispose();
-        dominoMesh = null;
-      }
-      dominoIdToInstanceIdx = new Map<number, number>();
+      disposeDominoChunks();
+      dominoIdToCourseIdx = new Map<number, number>();
 
       const count = course.dominoes.length;
-      const mesh = new THREE.InstancedMesh(dominoGeo, dominoMat, Math.max(1, count));
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
+      courseIdxToChunk = new Int32Array(count);
+      courseIdxToLocal = new Int32Array(count);
 
+      const cellMap = new Map<string, number[]>();
       for (let i = 0; i < count; i++) {
         const d = course.dominoes[i];
-        dominoIdToInstanceIdx.set(d.id, i);
-        writeDominoMatrix(mesh, i, d);
-        scratchColor.setHex(d.color);
-        mesh.setColorAt(i, scratchColor);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) {
-        mesh.instanceColor.needsUpdate = true;
+        dominoIdToCourseIdx.set(d.id, i);
+        const gx = Math.floor(d.position[0] / DOMINO_CHUNK_SIZE);
+        const gz = Math.floor(d.position[2] / DOMINO_CHUNK_SIZE);
+        const key = `${gx},${gz}`;
+        let list = cellMap.get(key);
+        if (!list) {
+          list = [];
+          cellMap.set(key, list);
+        }
+        list.push(i);
       }
 
-      dominoMesh = mesh;
-      scene.add(mesh);
+      for (const courseIndices of cellMap.values()) {
+        const chunkIdx = dominoChunks.length;
+        const mesh = new THREE.InstancedMesh(dominoGeo, dominoMat, courseIndices.length);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = true;
+
+        let minX = Infinity;
+        let minY = Infinity;
+        let minZ = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        let maxZ = -Infinity;
+
+        for (let localIdx = 0; localIdx < courseIndices.length; localIdx++) {
+          const courseIdx = courseIndices[localIdx];
+          const d = course.dominoes[courseIdx];
+          courseIdxToChunk[courseIdx] = chunkIdx;
+          courseIdxToLocal[courseIdx] = localIdx;
+
+          writeDominoMatrix(mesh, localIdx, d);
+          scratchColor.setHex(d.color);
+          mesh.setColorAt(localIdx, scratchColor);
+
+          const [px, py, pz] = d.position;
+          if (px < minX) minX = px;
+          if (py < minY) minY = py;
+          if (pz < minZ) minZ = pz;
+          if (px > maxX) maxX = px;
+          if (py > maxY) maxY = py;
+          if (pz > maxZ) maxZ = pz;
+        }
+
+        mesh.boundingBox = new THREE.Box3(
+          new THREE.Vector3(minX - 1.2, minY - 0.2, minZ - 1.2),
+          new THREE.Vector3(maxX + 1.2, maxY + 1.3, maxZ + 1.2)
+        );
+        mesh.boundingSphere = new THREE.Sphere();
+        mesh.boundingBox.getBoundingSphere(mesh.boundingSphere);
+
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) {
+          mesh.instanceColor.needsUpdate = true;
+        }
+
+        dominoGroup.add(mesh);
+        dominoChunks.push({
+          mesh,
+          courseIndices,
+          touched: false,
+          minDirtyLocal: 0,
+          maxDirtyLocal: 0,
+        });
+      }
     };
 
     const isFinaleZone = (zoneIndex?: number): boolean => {
@@ -558,8 +654,24 @@ export function DominoCanvas() {
 
     let engine = new SimulationEngine(activeCourse, handleBroadcastEvent);
     const cameraDirector = new CameraDirector(camera, controls, activeCourse);
-    let towerVisualsDirty = true;
-    let wasTowerMotionActive = false;
+    let towerDirty: boolean[] = [];
+    let towerWasMoving: boolean[] = [];
+    let confettiDirty = true;
+    let wasConfettiMoving = false;
+    let wasBallSeesawMoving = false;
+    let wasMechMoving = false;
+    let wasPitagoraMoving = false;
+    let gimmicksForceSync = true;
+    let lastReportedFallen = -1;
+    let lastReportedTenthSec = -1;
+    let lastReportedZoneId: string | null = null;
+
+    const markAllVisualsDirty = () => {
+      gimmicksForceSync = true;
+      confettiDirty = true;
+      towerDirty.fill(true);
+      shadowDirty = true;
+    };
 
     const mountCourse = (course: CourseDefinition) => {
       activeCourse = course;
@@ -573,10 +685,21 @@ export function DominoCanvas() {
       engine = new SimulationEngine(course, handleBroadcastEvent);
       engine.setShowMode(useBroadcastStore.getState().showMode);
       gimmickVisuals = buildGimmickVisuals(scene, engine, woodBumpMap);
-      mechanismBuilder.build(engine.getGimmickSolver().getMechanismStates());
-      pitagoraBuilder.build(engine.getGimmickSolver());
-      towerVisualsDirty = true;
-      wasTowerMotionActive = false;
+      const solver = engine.getGimmickSolver();
+      mechanismBuilder.build(solver.getMechanismStates());
+      pitagoraBuilder.build(solver);
+
+      const tCount = solver.getTowerCount();
+      towerDirty = new Array<boolean>(tCount).fill(true);
+      towerWasMoving = new Array<boolean>(tCount).fill(false);
+      wasConfettiMoving = false;
+      wasBallSeesawMoving = false;
+      wasMechMoving = false;
+      wasPitagoraMoving = false;
+      markAllVisualsDirty();
+      lastReportedFallen = -1;
+      lastReportedTenthSec = -1;
+      lastReportedZoneId = null;
 
       const currentStore = useBroadcastStore.getState();
       cameraDirector.setCourse(course);
@@ -627,8 +750,7 @@ export function DominoCanvas() {
         });
         engine.jumpToZone(zoneId);
         syncAllDominoes();
-        towerVisualsDirty = true;
-        wasTowerMotionActive = false;
+        markAllVisualsDirty();
         const zone = activeCourse.zones.find((z) => z.id === zoneId) ?? null;
         useBroadcastStore.getState().setPhase('running');
         useBroadcastStore.getState().updateTelemetry({
@@ -642,8 +764,7 @@ export function DominoCanvas() {
         }
         engine.seekToProgress(ratio, options);
         syncAllDominoes();
-        towerVisualsDirty = true;
-        wasTowerMotionActive = false;
+        markAllVisualsDirty();
         const step = engine.step(0);
         const store = useBroadcastStore.getState();
         store.setPhase(step.phase);
@@ -652,6 +773,9 @@ export function DominoCanvas() {
           elapsedMs: step.elapsedMs,
           currentZone: step.currentZone,
         });
+        lastReportedFallen = step.fallenCount;
+        lastReportedTenthSec = Math.floor(step.elapsedMs / 100);
+        lastReportedZoneId = step.currentZone?.id ?? null;
         if (ratio <= 0.001) {
           cameraDirector.setCourse(activeCourse);
           cameraDirector.setMode(store.cameraMode);
@@ -671,8 +795,10 @@ export function DominoCanvas() {
       resetCourse: () => {
         engine.reset();
         syncAllDominoes();
-        towerVisualsDirty = true;
-        wasTowerMotionActive = false;
+        markAllVisualsDirty();
+        lastReportedFallen = -1;
+        lastReportedTenthSec = -1;
+        lastReportedZoneId = null;
         cameraDirector.setCourse(activeCourse);
         cameraDirector.setMode(useBroadcastStore.getState().cameraMode);
         useBroadcastStore.getState().resetTelemetry();
@@ -814,51 +940,70 @@ export function DominoCanvas() {
       if (!container) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
+      maxDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      currentDpr = Math.min(currentDpr, maxDpr);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(currentDpr);
       renderer.setSize(w, h);
+      shadowDirty = true;
     };
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
-    // 9. Helper to sync gimmick Three.js visuals each frame
-    const syncGimmickVisuals = () => {
-      if (!gimmickVisuals) return;
+    // 9. Helper to sync gimmick Three.js visuals each frame (only active gimmicks)
+    const syncGimmickVisuals = (): boolean => {
+      if (!gimmickVisuals) return false;
       const solver = engine.getGimmickSolver();
+      let anyMoved = false;
 
-      // Rolling balls
-      const balls = solver.getBallStates();
-      for (let i = 0; i < balls.length && i < gimmickVisuals.ballMeshes.length; i++) {
-        const b = balls[i];
-        const m = gimmickVisuals.ballMeshes[i];
-        m.visible = b.active;
-        m.position.set(b.position[0], b.position[1], b.position[2]);
-        m.rotation.set(b.rotationX, 0, b.rotationZ);
-      }
-
-      // Seesaw planks
-      const seesaws = solver.getSeesawStates();
-      for (let i = 0; i < seesaws.length && i < gimmickVisuals.seesawGroups.length; i++) {
-        const s = seesaws[i];
-        const g = gimmickVisuals.seesawGroups[i];
-        g.rotation.y = s.directionYaw;
-        g.rotation.x = s.tiltAngle;
-      }
-
-      // Collapse mechanisms & Pitagora Switch contraptions
-      mechanismBuilder.sync(solver.getMechanismStates());
-      pitagoraBuilder.sync(solver);
-
-      // Tower collapse blocks (only re-upload matrices when dirty or in motion)
-      if (gimmickVisuals.towerMesh) {
-        const motionActive = solver.hasActiveTowerMotion();
-        if (motionActive || wasTowerMotionActive) {
-          towerVisualsDirty = true;
+      // Rolling balls & seesaw planks
+      const ballSeesawMoving = solver.hasActiveBallOrSeesawMotion();
+      if (gimmicksForceSync || ballSeesawMoving || wasBallSeesawMoving) {
+        const balls = solver.getBallStates();
+        for (let i = 0; i < balls.length && i < gimmickVisuals.ballMeshes.length; i++) {
+          const b = balls[i];
+          const m = gimmickVisuals.ballMeshes[i];
+          m.visible = b.active;
+          m.position.set(b.position[0], b.position[1], b.position[2]);
+          m.rotation.set(b.rotationX, 0, b.rotationZ);
         }
-        wasTowerMotionActive = motionActive;
-        if (towerVisualsDirty) {
-          const blocks = solver.getTowerBlocks();
+
+        const seesaws = solver.getSeesawStates();
+        for (let i = 0; i < seesaws.length && i < gimmickVisuals.seesawGroups.length; i++) {
+          const s = seesaws[i];
+          const g = gimmickVisuals.seesawGroups[i];
+          g.rotation.y = s.directionYaw;
+          g.rotation.x = s.tiltAngle;
+        }
+        if (ballSeesawMoving) anyMoved = true;
+      }
+      wasBallSeesawMoving = ballSeesawMoving;
+
+      // Collapse mechanisms
+      const mechMoving = solver.hasActiveMechanismMotion();
+      if (gimmicksForceSync || mechMoving || wasMechMoving) {
+        mechanismBuilder.sync(solver.getMechanismStates());
+        if (mechMoving) anyMoved = true;
+      }
+      wasMechMoving = mechMoving;
+
+      // Pitagora Switch contraptions
+      const pitagoraMoving = solver.hasActivePitagoraMotion();
+      if (gimmicksForceSync || pitagoraMoving || wasPitagoraMoving) {
+        pitagoraBuilder.sync(solver);
+        if (pitagoraMoving) anyMoved = true;
+      }
+      wasPitagoraMoving = pitagoraMoving;
+
+      // Per-tower collapse blocks (only re-upload matrices for dirty or moving towers)
+      const towerMeshes = gimmickVisuals.towerMeshes;
+      for (let t = 0; t < towerMeshes.length; t++) {
+        const chunk = solver.getTowerRenderChunk(t);
+        const needUpload = towerDirty[t] || chunk.moving || towerWasMoving[t];
+        if (needUpload) {
+          const mesh = towerMeshes[t];
+          const blocks = chunk.blocks;
           for (let i = 0; i < blocks.length; i++) {
             const b = blocks[i];
             scratchPos.set(b.position[0], b.position[1], b.position[2]);
@@ -874,44 +1019,86 @@ export function DominoCanvas() {
               scratchScale.set(0, 0, 0);
             }
             scratchMat.compose(scratchPos, scratchQuat, scratchScale);
-            gimmickVisuals.towerMesh.setMatrixAt(i, scratchMat);
+            mesh.setMatrixAt(i, scratchMat);
           }
-          gimmickVisuals.towerMesh.instanceMatrix.needsUpdate = true;
-          towerVisualsDirty = false;
+          mesh.instanceMatrix.needsUpdate = true;
+          towerDirty[t] = false;
+          if (chunk.moving) anyMoved = true;
         }
+        towerWasMoving[t] = chunk.moving;
       }
 
-      // Confetti ribbons
-      if (gimmickVisuals.confettiMesh) {
-        const particles = solver.getConfettiParticles();
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i];
-          scratchPos.set(p.position[0], p.position[1], p.position[2]);
-          scratchEuler.set(p.rotation[0], p.rotation[1], p.rotation[2], 'XYZ');
-          scratchQuat.setFromEuler(scratchEuler);
-          if (p.active) {
-            scratchScale.set(1, 1, 1);
-          } else {
-            scratchScale.set(0, 0, 0);
-          }
-          scratchMat.compose(scratchPos, scratchQuat, scratchScale);
-          gimmickVisuals.confettiMesh.setMatrixAt(i, scratchMat);
+      // Confetti ribbons (zero-allocation, skipped until finale)
+      const confettiMesh = gimmickVisuals.confettiMesh;
+      if (confettiMesh) {
+        const confettiMoving = solver.hasActiveConfettiMotion();
+        if (confettiDirty || confettiMoving || wasConfettiMoving) {
+          solver.forEachConfettiParticle((i, p) => {
+            scratchPos.set(p.position[0], p.position[1], p.position[2]);
+            scratchEuler.set(p.rotation[0], p.rotation[1], p.rotation[2], 'XYZ');
+            scratchQuat.setFromEuler(scratchEuler);
+            if (p.active) {
+              scratchScale.set(1, 1, 1);
+            } else {
+              scratchScale.set(0, 0, 0);
+            }
+            scratchMat.compose(scratchPos, scratchQuat, scratchScale);
+            confettiMesh.setMatrixAt(i, scratchMat);
+          });
+          confettiMesh.instanceMatrix.needsUpdate = true;
+          confettiDirty = false;
+          if (confettiMoving) anyMoved = true;
         }
-        gimmickVisuals.confettiMesh.instanceMatrix.needsUpdate = true;
+        wasConfettiMoving = confettiMoving;
       }
+
+      gimmicksForceSync = false;
+      return anyMoved;
     };
 
     // 10. Main 60fps animation loop
     let rafId = 0;
-    let prevTimeMs = performance.now();
+    let prevTimeMs = 0;
     let lastTelemetryMs = 0;
     let lastLoggedPhase = initialStore.phase;
+    let avgFrameMs = 16.6;
+    let slowAccumMs = 0;
+    let fastAccumMs = 0;
 
     const animate = (nowMs: number) => {
       rafId = window.requestAnimationFrame(animate);
 
-      const rawDt = Math.min(0.05, Math.max(0, (nowMs - prevTimeMs) / 1000));
+      const frameMs = prevTimeMs === 0 ? 16.67 : nowMs - prevTimeMs;
+      const rawDt =
+        prevTimeMs === 0
+          ? 1 / 60
+          : Math.min(0.05, Math.max(0, frameMs / 1000));
       prevTimeMs = nowMs;
+
+      // Smooth adaptive DPR scaling (ignore >100ms tab-switch stalls)
+      if (frameMs > 0 && frameMs < 100) {
+        avgFrameMs = avgFrameMs * 0.9 + frameMs * 0.1;
+        if (avgFrameMs > 23) {
+          slowAccumMs += frameMs;
+          fastAccumMs = 0;
+          if (slowAccumMs > 1000 && currentDpr > 1.0) {
+            currentDpr = Math.max(1.0, Number((currentDpr - 0.25).toFixed(2)));
+            renderer.setPixelRatio(currentDpr);
+            slowAccumMs = 0;
+          }
+        } else if (avgFrameMs < 13.5) {
+          fastAccumMs += frameMs;
+          slowAccumMs = 0;
+          if (fastAccumMs > 2500 && currentDpr < maxDpr) {
+            currentDpr = Math.min(maxDpr, Number((currentDpr + 0.25).toFixed(2)));
+            renderer.setPixelRatio(currentDpr);
+            fastAccumMs = 0;
+          }
+        } else {
+          slowAccumMs = 0;
+          fastAccumMs = 0;
+        }
+      }
 
       const store = useBroadcastStore.getState();
 
@@ -926,24 +1113,50 @@ export function DominoCanvas() {
       const simDt = rawDt * store.playbackSpeed * cameraDirector.getTimeScale();
       const step = engine.step(simDt);
 
-      // Update InstancedMesh dominoes (only dirty dominoes, or full sync on reset/jump)
-      if (dominoMesh) {
+      // Update spatially chunked InstancedMesh dominoes (only dirty chunks + partial range upload)
+      if (dominoChunks.length > 0) {
         if (step.needsFullSync) {
           syncAllDominoes();
         } else if (step.dirtyDominoIds.length > 0) {
           const dominoes = activeCourse.dominoes;
+          touchedChunksBuffer.length = 0;
+
           for (let i = 0; i < step.dirtyDominoIds.length; i++) {
             const id = step.dirtyDominoIds[i];
-            const idx = dominoIdToInstanceIdx.get(id);
-            if (idx !== undefined) {
-              writeDominoMatrix(dominoMesh, idx, dominoes[idx]);
+            const courseIdx = dominoIdToCourseIdx.get(id);
+            if (courseIdx === undefined) continue;
+            const cIdx = courseIdxToChunk[courseIdx];
+            const localIdx = courseIdxToLocal[courseIdx];
+            const chunk = dominoChunks[cIdx];
+            if (!chunk) continue;
+
+            writeDominoMatrix(chunk.mesh, localIdx, dominoes[courseIdx]);
+            if (!chunk.touched) {
+              chunk.touched = true;
+              chunk.minDirtyLocal = localIdx;
+              chunk.maxDirtyLocal = localIdx;
+              touchedChunksBuffer.push(chunk);
+            } else {
+              if (localIdx < chunk.minDirtyLocal) chunk.minDirtyLocal = localIdx;
+              if (localIdx > chunk.maxDirtyLocal) chunk.maxDirtyLocal = localIdx;
             }
           }
-          dominoMesh.instanceMatrix.needsUpdate = true;
+
+          for (let i = 0; i < touchedChunksBuffer.length; i++) {
+            const chunk = touchedChunksBuffer[i];
+            const attr = chunk.mesh.instanceMatrix;
+            attr.clearUpdateRanges();
+            attr.addUpdateRange(
+              chunk.minDirtyLocal * 16,
+              (chunk.maxDirtyLocal - chunk.minDirtyLocal + 1) * 16
+            );
+            attr.needsUpdate = true;
+            chunk.touched = false;
+          }
         }
       }
 
-      syncGimmickVisuals();
+      const gimmickMoved = syncGimmickVisuals();
 
       // Update beacon highlights
       const firstDomino = activeCourse.dominoes[0];
@@ -965,7 +1178,7 @@ export function DominoCanvas() {
       const stalledId = engine.getStalledDominoId();
       let stalledPosition: [number, number, number] | undefined;
       if (step.phase === 'happening_stopped' && stalledId !== null) {
-        const idx = dominoIdToInstanceIdx.get(stalledId);
+        const idx = dominoIdToCourseIdx.get(stalledId);
         const stalled = idx !== undefined ? activeCourse.dominoes[idx] : undefined;
         if (stalled) {
           stalledPosition = stalled.position;
@@ -993,25 +1206,55 @@ export function DominoCanvas() {
       // Scenery (drifting clouds & sakura petals)
       scenery.update(rawDt);
 
-      // Camera & crisp shadow focus
+      // Camera & smart shadow focus
       cameraDirector.update(rawDt, {
         phase: step.phase,
         frontPosition: step.frontPosition,
         frontYaw: step.frontYaw,
         stalledPosition,
       });
-      venue.updateShadowFocus(controls.target.x, controls.target.z);
+      const shadowMoved = venue.updateShadowFocus(
+        controls.target.x,
+        controls.target.z
+      );
+      if (
+        shadowDirty ||
+        shadowMoved ||
+        step.needsFullSync ||
+        step.dirtyDominoIds.length > 0 ||
+        gimmickMoved
+      ) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowDirty = false;
+      }
 
-      // Throttled telemetry updates (~80ms) for 60fps UI performance
-      if (nowMs - lastTelemetryMs >= TELEMETRY_INTERVAL_MS || step.phase !== lastLoggedPhase) {
-        lastTelemetryMs = nowMs;
-        lastLoggedPhase = step.phase;
-        store.updateTelemetry({
-          fallenCount: step.fallenCount,
-          totalCount: activeCourse.totalDominoes,
-          elapsedMs: step.elapsedMs,
-          currentZone: step.currentZone,
-        });
+      // Throttled & deduplicated telemetry updates (~100ms)
+      if (
+        nowMs - lastTelemetryMs >= TELEMETRY_INTERVAL_MS ||
+        step.phase !== lastLoggedPhase
+      ) {
+        const tenthSec = Math.floor(step.elapsedMs / 100);
+        const zoneId = step.currentZone?.id ?? null;
+        if (
+          step.fallenCount !== lastReportedFallen ||
+          tenthSec !== lastReportedTenthSec ||
+          zoneId !== lastReportedZoneId ||
+          step.phase !== lastLoggedPhase
+        ) {
+          lastTelemetryMs = nowMs;
+          lastLoggedPhase = step.phase;
+          lastReportedFallen = step.fallenCount;
+          lastReportedTenthSec = tenthSec;
+          lastReportedZoneId = zoneId;
+          store.updateTelemetry({
+            fallenCount: step.fallenCount,
+            totalCount: activeCourse.totalDominoes,
+            elapsedMs: step.elapsedMs,
+            currentZone: step.currentZone,
+          });
+        } else {
+          lastTelemetryMs = nowMs;
+        }
       }
 
       renderer.render(scene, camera);
@@ -1041,10 +1284,8 @@ export function DominoCanvas() {
       venue.dispose();
       disposeGimmickVisuals(scene, gimmickVisuals);
 
-      if (dominoMesh) {
-        scene.remove(dominoMesh);
-        dominoMesh.dispose();
-      }
+      disposeDominoChunks();
+      scene.remove(dominoGroup);
       dominoGeo.dispose();
       dominoMat.dispose();
       woodBumpMap.dispose();

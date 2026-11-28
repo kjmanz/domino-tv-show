@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { LandmarkDefinition } from '../../types/domino';
+import { mergeStaticMeshesInGroup } from './geometryMerge';
 
 const PALETTE = {
   limestoneCream: 0xe8e0d0,
@@ -41,6 +42,8 @@ export class LandmarkBuilder {
 
     for (const def of landmarks) {
       const obj = this.createLandmark(def);
+      const merged = mergeStaticMeshesInGroup(obj);
+      this.disposables.push(...merged);
       obj.name = `Landmark_${def.type}_${def.id}`;
       obj.position.set(def.position[0], def.position[1], def.position[2]);
       obj.rotation.y = def.rotationY ?? 0;
