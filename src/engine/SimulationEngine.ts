@@ -616,8 +616,48 @@ export class SimulationEngine {
         }
       }
     }
+    let cueUsable = false;
     if (bestCue) {
+      if (bestCue.mode === 'chase') {
+        cueUsable = true;
+      } else if (bestCue.mode === 'fixed') {
+        if (!bestCue.lookAt && !bestCue.position) {
+          cueUsable = true;
+        } else {
+          const target = bestCue.lookAt ?? bestCue.position!;
+          const dist = Math.hypot(
+            this.frontPosition[0] - target[0],
+            this.frontPosition[2] - target[2]
+          );
+          cueUsable = dist <= 20;
+        }
+      } else if (bestCue.mode === 'overhead') {
+        if (!bestCue.lookAt && !bestCue.position) {
+          cueUsable = true;
+        } else {
+          const target = bestCue.lookAt ?? bestCue.position!;
+          const dist = Math.hypot(
+            this.frontPosition[0] - target[0],
+            this.frontPosition[2] - target[2]
+          );
+          cueUsable = dist <= 32;
+        }
+      }
+    }
+
+    if (bestCue && cueUsable) {
       this.onEvent({ type: 'CAMERA_CUE', cue: bestCue });
+    } else {
+      this.onEvent({
+        type: 'CAMERA_CUE',
+        cue: {
+          triggerDominoId: cutNextDomino.id,
+          mode: 'chase',
+          offset: [-6.5, 9.0, -10.5],
+          lookAtOffset: [0, 0.5, 1.5],
+          transitionSeconds: 0.6,
+        },
+      });
     }
 
     if (this.currentZone) {

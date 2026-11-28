@@ -221,6 +221,16 @@ function addMonumentCollapseSection(
   };
 }
 
+function addChaseResumeCue(b: CourseBuilder, triggerDominoId: number): void {
+  b.addCameraCue({
+    triggerDominoId,
+    mode: 'chase',
+    offset: [-6.5, 9.0, -10.5],
+    lookAtOffset: [0, 0.5, 1.5],
+    transitionSeconds: 1.3,
+  });
+}
+
 export function buildDominoMonumentsCourse(): CourseDefinition {
   const b = new CourseBuilder(20261208);
 
@@ -282,6 +292,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     emphasis: 'normal',
     durationMs: 3200,
   });
+  addChaseResumeCue(b, z1WaveHill.lastId);
 
   const z1Turn = b.addArc(
     z1WaveHill.endPos,
@@ -350,6 +361,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [-72, 0.5, -62.5],
     transitionSeconds: 1.0,
   });
+  addChaseResumeCue(b, z1Seesaw.lastId);
 
   const z1Monument = addMonumentCollapseSection(
     b,
@@ -431,6 +443,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     emphasis: 'normal',
     durationMs: 3600,
   });
+  addChaseResumeCue(b, z2Crossover.lastId);
 
   // Route around west to (-42.5, 0, -36) facing +X into Pagoda approach
   const z2XoverTurnWest = b.addArc(
@@ -537,6 +550,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [-25, 0.8, -12],
     transitionSeconds: 1.2,
   });
+  addChaseResumeCue(b, z2SpeedWall.lastId);
 
   const z2ToZ3 = b.addConnectorCurve(
     z2SpeedWall.endPos,
@@ -598,6 +612,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [21, 2.0, -67],
     transitionSeconds: 1.2,
   });
+  addChaseResumeCue(b, z3SkyBridge.lastId);
 
   const z3BridgeUTurn = b.addArc(
     z3SkyBridge.endPos,
@@ -753,6 +768,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [59, 0.9, -64],
     transitionSeconds: 1.0,
   });
+  addChaseResumeCue(b, z4BallRun.lastId);
 
   const z4Leg1 = b.addStraight(
     z4BallRun.endPos,
@@ -900,6 +916,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [65, 1.0, -5],
     transitionSeconds: 1.1,
   });
+  addChaseResumeCue(b, z4WaveHill.lastId);
   const z4SouthLeg = b.addStraight(
     z4WaveHill.endPos,
     z4WaveHill.endYaw,
@@ -978,6 +995,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [71, 0.8, 12],
     transitionSeconds: 1.2,
   });
+  addChaseResumeCue(b, z5SpeedWall.lastId);
   const z5NorthTurnSouth = b.addArc(
     z5SpeedWall.endPos,
     z5SpeedWall.endYaw,
@@ -1071,6 +1089,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [71, 1.8, 62],
     transitionSeconds: 1.2,
   });
+  addChaseResumeCue(b, z5SkyBridge.lastId);
   const z5BridgeUTurn = b.addArc(
     z5SkyBridge.endPos,
     z5SkyBridge.endYaw,
@@ -1152,6 +1171,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [33, 0.9, 20],
     transitionSeconds: 1.0,
   });
+  addChaseResumeCue(b, z6BallRun.lastId);
   const champs8 = b.addMultiLaneSection(
     z6BallRun.endPos,
     -Math.PI / 2,
@@ -1207,6 +1227,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [13, 1.1, 60],
     transitionSeconds: 1.0,
   });
+  addChaseResumeCue(b, z6WaveHill.lastId);
   const z6SouthLeg = b.addStraight(
     z6WaveHill.endPos,
     z6WaveHill.endYaw,
@@ -1299,6 +1320,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [-21, 2.0, 18],
     transitionSeconds: 1.2,
   });
+  addChaseResumeCue(b, z7SkyBridge.lastId);
   const z7BridgeUTurn = b.addArc(
     z7SkyBridge.endPos,
     z7SkyBridge.endYaw,
@@ -1393,6 +1415,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [-38, 0.5, 60],
     transitionSeconds: 1.0,
   });
+  addChaseResumeCue(b, z7Seesaw.lastId);
   const z7SouthLeg = b.addStraight(
     z7Seesaw.endPos,
     z7Seesaw.endYaw,
@@ -1458,6 +1481,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     lookAt: [-59, 1.1, 84],
     transitionSeconds: 1.0,
   });
+  addChaseResumeCue(b, z8WaveHill.lastId);
   const tokyoApproach = b.addConnectorCurve(
     z8WaveHill.endPos,
     z8WaveHill.endYaw,

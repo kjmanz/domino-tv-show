@@ -35,6 +35,8 @@ export class CameraDirector {
   private smoothedYaw = 0;
   private anchorYaw = 0;
   private anchorYawLocked = false;
+  private cueMinDist = Infinity;
+  private lastFrontPos: [number, number, number] = [0, 0, 0];
   private idleClock = 0;
   private readonly smoothedFront = new THREE.Vector3();
   private frontInitialized = false;
@@ -57,6 +59,7 @@ export class CameraDirector {
   public setCourse(course: CourseDefinition): void {
     this.course = course;
     this.activeCue = null;
+    this.cueMinDist = Infinity;
     this.slowMoRemaining = 0;
     this.slowMoScale = 1;
     this.initialized = false;
@@ -99,6 +102,19 @@ export class CameraDirector {
   public setMode(mode: CameraMode): void {
     const prevMode = this.mode;
     this.mode = mode;
+    if (mode === 'tv' && prevMode !== 'tv') {
+      if (
+        this.activeCue &&
+        this.frontInitialized &&
+        this.isCueStaleForFront(this.activeCue, this.lastFrontPos, true)
+      ) {
+        this.activeCue = null;
+        this.cueMinDist = Infinity;
+        this.anchorYawLocked = false;
+      } else if (!this.activeCue) {
+        this.anchorYawLocked = false;
+      }
+    }
     if (mode === 'orbit' && prevMode !== 'orbit') {
       this.controls.enabled = true;
       this.controls.target.copy(this.currentLookAt);
@@ -110,6 +126,7 @@ export class CameraDirector {
 
   public onCameraCue(cue: CameraCue): void {
     this.activeCue = cue;
+    this.cueMinDist = Infinity;
     if (cue.mode === 'chase') {
       this.anchorYawLocked = false;
     } else if (cue.mode === 'dramatic_slow') {
@@ -178,6 +195,7 @@ export class CameraDirector {
       this.smoothedFront.y,
       this.smoothedFront.z,
     ];
+    this.lastFrontPos = trackedFront;
 
     if (!this.anchorYawLocked) {
       this.anchorYaw = state.frontYaw;
@@ -337,11 +355,61 @@ export class CameraDirector {
     );
   }
 
+  private isCueStaleForFront(
+    cue: CameraCue,
+    front: [number, number, number],
+    modeSwitch = false
+  ): boolean {
+    if (cue.mode === 'chase') {
+      return false;
+    }
+    if (cue.mode === 'fixed' || cue.mode === 'dramatic_slow') {
+      if (!cue.position && !cue.lookAt) {
+        return false;
+      }
+      const look = cue.lookAt ?? cue.position!;
+      const dist = Math.hypot(front[0] - look[0], front[2] - look[2]);
+      if (modeSwitch) {
+        return dist > 20;
+      }
+      return dist > 28 || (this.cueMinDist < 12 && dist > 18);
+    }
+    if (cue.mode === 'overhead') {
+      if (!cue.position && !cue.lookAt) {
+        return false;
+      }
+      const look = cue.lookAt ?? cue.position!;
+      const dist = Math.hypot(front[0] - look[0], front[2] - look[2]);
+      if (modeSwitch) {
+        return dist > 34;
+      }
+      return dist > 40 || (this.cueMinDist < 24 && dist > 34);
+    }
+    return false;
+  }
+
   private computeTvCuePose(front: [number, number, number]): number {
     const cue = this.activeCue;
     if (!cue) {
       this.computeChasePose(front, [-6.5, 9.0, -10.5], [0, 0.5, 1.5], this.anchorYaw);
       return 2.4;
+    }
+
+    let cueDist = Infinity;
+    if (
+      (cue.mode === 'fixed' || cue.mode === 'dramatic_slow' || cue.mode === 'overhead') &&
+      (cue.lookAt || cue.position)
+    ) {
+      const look = cue.lookAt ?? cue.position!;
+      cueDist = Math.hypot(front[0] - look[0], front[2] - look[2]);
+      this.cueMinDist = Math.min(this.cueMinDist, cueDist);
+      if (this.isCueStaleForFront(cue, front, false)) {
+        this.activeCue = null;
+        this.cueMinDist = Infinity;
+        this.anchorYawLocked = false;
+        this.computeChasePose(front, [-6.5, 9.0, -10.5], [0, 0.5, 1.5], this.anchorYaw);
+        return 2.4;
+      }
     }
 
     const lambda = Math.min(
@@ -358,7 +426,15 @@ export class CameraDirector {
       }
 
       if (cue.lookAt) {
-        this.desiredLookAt.set(cue.lookAt[0], cue.lookAt[1], cue.lookAt[2]);
+        if (cueDist < 22) {
+          this.desiredLookAt.set(
+            cue.lookAt[0] * 0.78 + front[0] * 0.22,
+            cue.lookAt[1] * 0.78 + (front[1] + 0.5) * 0.22,
+            cue.lookAt[2] * 0.78 + front[2] * 0.22
+          );
+        } else {
+          this.desiredLookAt.set(cue.lookAt[0], cue.lookAt[1], cue.lookAt[2]);
+        }
       } else {
         const lo = cue.lookAtOffset ?? [0, 0.5, 0];
         this.desiredLookAt.set(front[0] + lo[0], front[1] + lo[1], front[2] + lo[2]);
