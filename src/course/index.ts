@@ -2,8 +2,19 @@ import type { CourseDefinition, CoursePresetMeta } from '../types/domino';
 import { buildFullCourse } from './presets/fullCourse';
 import { buildMuralCourse } from './presets/muralCourse';
 import { buildQuickCourse } from './presets/quickCourse';
+import { buildWorldHeritageCourse } from './presets/worldHeritageCourse';
 
 export const COURSE_PRESETS: CoursePresetMeta[] = [
+  {
+    id: 'world-heritage',
+    title: '世界遺産＆日本名所ツアー',
+    subtitle: '全8関門・約2.4万枚のグランドワールドツアー',
+    description:
+      '京都・姫路城・欧州運河・コロッセオ・凱旋門＆エッフェル塔・ピラミッド・タージマハル・東京タワーと4,200枚の富士山パノラマ壁画を巡る超大作。',
+    approxDominoes: 24000,
+    estimatedDurationSec: 360,
+    badge: '超大作・2.4万枚',
+  },
   {
     id: 'full-special',
     title: '王道特番フルコース',
@@ -17,10 +28,10 @@ export const COURSE_PRESETS: CoursePresetMeta[] = [
   {
     id: 'quick-highlights',
     title: 'サクッと見どころコース',
-    subtitle: '約2,500枚・全ギミック凝縮版',
+    subtitle: '約2,600枚・全ギミック凝縮版',
     description:
       '各ゾーンのハイライトとコンパクト富士壁画を約1分でテンポ良く楽しめる入門コース。',
-    approxDominoes: 2500,
+    approxDominoes: 2640,
     estimatedDurationSec: 70,
     badge: '入門・高速',
   },
@@ -30,7 +41,7 @@ export const COURSE_PRESETS: CoursePresetMeta[] = [
     subtitle: '約5,300枚・W巨大ドット絵壁画',
     description:
       '短い導入から「富士山と桜」＆「祝・制覇花火」の2大巨大壁画を一気に味わう壁画スペシャル。',
-    approxDominoes: 5300,
+    approxDominoes: 5340,
     estimatedDurationSec: 95,
     badge: 'W壁画特化',
   },
@@ -38,14 +49,16 @@ export const COURSE_PRESETS: CoursePresetMeta[] = [
 
 export function buildCourse(courseId: string): CourseDefinition {
   switch (courseId) {
+    case 'full-special':
+      return buildFullCourse();
     case 'quick-highlights':
       return buildQuickCourse();
     case 'mural-showcase':
       return buildMuralCourse();
-    case 'full-special':
+    case 'world-heritage':
     default:
-      return buildFullCourse();
+      return buildWorldHeritageCourse();
   }
 }
 
-export { buildFullCourse, buildQuickCourse, buildMuralCourse };
+export { buildWorldHeritageCourse, buildFullCourse, buildQuickCourse, buildMuralCourse };

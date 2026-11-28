@@ -50,7 +50,7 @@ export class VenueBuilder {
   private courtTexture: THREE.CanvasTexture;
   private bannerTexture: THREE.CanvasTexture;
 
-  private readonly shadowExtent = 58; // half-width of shadow frustum (~116m total)
+  private readonly shadowExtent = 68; // half-width of shadow frustum (~136m total)
   private readonly shadowMapSize = 2048;
 
   constructor(initialBounds?: VenueBounds) {
@@ -508,7 +508,8 @@ export class VenueBuilder {
     }
 
     // Corner studio camera/lighting towers
-    const towerGeo = new THREE.BoxGeometry(1.8, 28, 1.8);
+    const cornerH = Math.max(22, Math.min(46, Math.max(width, depth) * 0.2)) + 1;
+    const towerGeo = new THREE.BoxGeometry(1.8, cornerH, 1.8);
     const towerMat = new THREE.MeshStandardMaterial({
       color: 0x334155,
       roughness: 0.4,
@@ -524,13 +525,13 @@ export class VenueBuilder {
     ];
     for (const [tx, tz] of corners) {
       const tower = new THREE.Mesh(towerGeo, towerMat);
-      tower.position.set(tx, 14, tz);
+      tower.position.set(tx, cornerH * 0.5, tz);
       this.perimeterGroup.add(tower);
     }
   }
 
   private buildOverheadTrusses(cx: number, cz: number, width: number, depth: number): void {
-    const trussHeight = 27;
+    const trussHeight = Math.max(22, Math.min(46, Math.max(width, depth) * 0.2));
     const trussMat = new THREE.MeshStandardMaterial({
       color: 0x475569,
       roughness: 0.35,

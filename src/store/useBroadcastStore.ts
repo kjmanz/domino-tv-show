@@ -83,8 +83,8 @@ export interface BroadcastState {
 let commentarySeq = 0;
 
 export const useBroadcastStore = create<BroadcastState>((set, get) => ({
-  courseId: 'full-special',
-  courseTitle: '王道特番フルコース',
+  courseId: 'world-heritage',
+  courseTitle: '世界遺産＆日本名所ツアー',
   zones: [],
   phase: 'ready',
   cameraMode: 'tv',

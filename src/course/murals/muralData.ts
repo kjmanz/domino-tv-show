@@ -489,6 +489,200 @@ function createMiniFujiMural(): MuralMatrix {
   return grid;
 }
 
+function createWorldJapanMural(): MuralMatrix {
+  const cols = 84;
+  const rows = 50;
+  const grid: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0x7ea8c9));
+
+  // 1. Panoramic ukiyo-e dawn sky gradient (rows 0..34)
+  for (let r = 0; r < 35; r++) {
+    const t = r / 34;
+    let sky: number;
+    if (t < 0.42) {
+      sky = lerpColor(0x3b6998, 0x7ea8c9, t / 0.42);
+    } else if (t < 0.78) {
+      sky = lerpColor(0x7ea8c9, 0xdce8f0, (t - 0.42) / 0.36);
+    } else {
+      sky = lerpColor(0xdce8f0, 0xf5ecd8, (t - 0.78) / 0.22);
+    }
+    for (let c = 0; c < cols; c++) {
+      grid[r][c] = sky;
+    }
+  }
+
+  // 2. Golden-vermilion rising sun & soft dawn rays
+  const sunX = 63;
+  const sunY = 12;
+  for (let r = 0; r < 35; r++) {
+    for (let c = 0; c < cols; c++) {
+      const d = Math.hypot(c - sunX, r - sunY);
+      if (d <= 4.3) {
+        grid[r][c] = d <= 2.4 ? 0xe6b86a : 0xd98a54;
+      } else if (d <= 7.5) {
+        const glow = 1 - (d - 4.3) / 3.2;
+        grid[r][c] = lerpColor(grid[r][c], 0xe8cc94, glow * 0.52);
+      } else if (d <= 15 && r < 27) {
+        const ang = Math.atan2(r - sunY, c - sunX);
+        const ray = Math.max(0, Math.cos(ang * 8));
+        if (ray > 0.78) {
+          grid[r][c] = lerpColor(grid[r][c], 0xf5ecd8, 0.3 * (1 - d / 15));
+        }
+      }
+    }
+  }
+
+  // Soft ivory clouds
+  for (const [cx, cy, rad] of [
+    [16, 8, 2.5],
+    [20, 7.2, 3.0],
+    [24, 8.2, 2.2],
+    [48, 7, 2.0],
+    [51, 6.5, 2.4],
+    [54, 7.4, 1.8],
+  ] as Array<[number, number, number]>) {
+    paintDisk(grid, cx, cy, rad, 0xf5f2eb);
+  }
+
+  // 3. Majestic Mt. Fuji (center-left col = 33, summit row 12 -> base row 34)
+  const fujiCenter = 33;
+  const summitY = 12;
+  const baseY = 34;
+  for (let r = summitY; r <= baseY; r++) {
+    const progress = (r - summitY) / (baseY - summitY);
+    const halfWidth = 4.8 + Math.pow(progress, 1.4) * 26.0;
+    const leftEdge = fujiCenter - halfWidth;
+    const rightEdge = fujiCenter + halfWidth;
+    for (let c = Math.max(0, Math.floor(leftEdge)); c <= Math.min(cols - 1, Math.ceil(rightEdge)); c++) {
+      const normX = (c - fujiCenter) / Math.max(1, halfWidth);
+      const snowLine = 0.34 + 0.08 * Math.sin(normX * Math.PI * 3.2) + 0.04 * Math.cos(normX * 9);
+      if (progress <= snowLine) {
+        grid[r][c] = normX < -0.18 ? 0xdce2e8 : 0xf7f4ee;
+      } else if (progress <= snowLine + 0.06) {
+        grid[r][c] = normX > 0.15 ? 0x8ea6bf : 0x6f89a6;
+      } else if (normX > 0.22) {
+        grid[r][c] = lerpColor(0x465f82, 0x354b6b, progress);
+      } else if (normX < -0.25) {
+        grid[r][c] = lerpColor(0x2e4363, 0x22334d, progress);
+      } else {
+        grid[r][c] = lerpColor(0x3a5275, 0x2e4363, progress);
+      }
+    }
+  }
+
+  // 4. Calm ocean / lake horizon reflection (rows 34..40)
+  for (let r = 34; r <= 40; r++) {
+    const t = (r - 34) / 6;
+    const waterBase = lerpColor(0x7ea8c9, 0x4f728f, t);
+    for (let c = 0; c < cols; c++) {
+      let colVal = waterBase;
+      // Subtle sun reflection shimmer
+      if (Math.abs(c - sunX) < 3.5 && (r + c) % 2 === 0) {
+        colVal = lerpColor(waterBase, 0xe6b86a, 0.45);
+      }
+      // Subtle inverted Fuji reflection
+      if (Math.abs(c - fujiCenter) < 16 - t * 9 && r > 35) {
+        colVal = lerpColor(waterBase, 0x2e4363, 0.32);
+      }
+      grid[r][c] = colVal;
+    }
+  }
+
+  // 5. Sage & moss rolling foreground (rows 40..49)
+  for (let r = 40; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ridge = 40.5 + 1.1 * Math.sin(c * 0.12) + 0.6 * Math.cos(c * 0.27);
+      if (r >= ridge) {
+        const depth = (r - ridge) / (rows - ridge);
+        const shade = hash2D(c, r, 613);
+        const baseGreen = lerpColor(0x7d9687, 0x4b6354, depth);
+        grid[r][c] = shade > 0.72 ? lerpColor(baseGreen, 0x99b0a1, 0.35) : baseGreen;
+      }
+    }
+  }
+
+  // 6. Refined architectural silhouettes along lower horizon (Pagoda, Pyramid, Eiffel, Tokyo Tower)
+  const silColor = 0x28313e;
+  const accentSil = 0xb5483d;
+  // 5-story pagoda silhouette (left, cols 13..18, rows 29..43)
+  for (let tier = 0; tier < 5; tier++) {
+    const ty = 40 - tier * 2;
+    const hw = 2.6 - tier * 0.35;
+    paintLine(grid, 15.5 - hw, ty, 15.5 + hw, ty, 0.6, silColor);
+    grid[ty - 1][15] = accentSil;
+    grid[ty - 1][16] = accentSil;
+  }
+  paintLine(grid, 15.5, 31, 15.5, 27, 0.4, 0xc89e54);
+
+  // Pyramid silhouette (col 52..60, rows 36..43)
+  for (let r = 36; r <= 42; r++) {
+    const hw = (r - 36) * 0.85;
+    for (let c = Math.floor(56 - hw); c <= Math.ceil(56 + hw); c++) {
+      grid[r][c] = c <= 56 ? 0xc5a276 : 0x9f7f58;
+    }
+  }
+
+  // Eiffel/Tokyo tower silhouette (cols 66..73, rows 27..43)
+  paintLine(grid, 67, 43, 70, 29, 0.7, silColor);
+  paintLine(grid, 73, 43, 70, 29, 0.7, silColor);
+  paintLine(grid, 70, 29, 70, 24, 0.5, accentSil);
+  paintLine(grid, 68, 37, 72, 37, 0.5, 0xf4efe6);
+
+  // 7. Framing sakura boughs (left & right)
+  const barkDark = 0x4e3529;
+  const barkMid = 0x6e4e3d;
+  paintLine(grid, 1, 49, 5, 31, 1.9, barkDark);
+  paintLine(grid, 5, 31, 13, 21, 1.3, barkDark);
+  paintLine(grid, 13, 21, 22, 14, 0.9, barkMid);
+  paintLine(grid, 8, 25, 17, 24, 0.8, barkMid);
+
+  paintLine(grid, 82, 42, 77, 28, 1.3, barkDark);
+  paintLine(grid, 77, 28, 69, 20, 0.8, barkMid);
+
+  const sakuraPalette = [0xf4e4e7, 0xeed0d7, 0xe8b4be, 0xd996a4, 0xc77d8e];
+  const clusters: Array<[number, number, number]> = [
+    [4, 17, 3.8],
+    [10, 14, 4.2],
+    [16, 12, 4.0],
+    [22, 13, 3.3],
+    [17, 19, 3.2],
+    [11, 21, 3.4],
+    [4, 24, 3.4],
+    [79, 22, 3.5],
+    [74, 18, 3.2],
+    [68, 19, 2.5],
+    [81, 28, 3.0],
+  ];
+  for (const [cx, cy, rad] of clusters) {
+    for (let r = Math.max(0, Math.floor(cy - rad)); r <= Math.min(rows - 1, Math.ceil(cy + rad)); r++) {
+      for (let c = Math.max(0, Math.floor(cx - rad)); c <= Math.min(cols - 1, Math.ceil(cx + rad)); c++) {
+        const d = Math.hypot(c - cx, r - cy);
+        const jitter = hash2D(c, r, 777);
+        if (d <= rad * (0.78 + jitter * 0.34)) {
+          const idx = Math.min(
+            sakuraPalette.length - 1,
+            Math.floor((d / Math.max(0.5, rad)) * 2.5 + jitter * 2.5),
+          );
+          grid[r][c] = sakuraPalette[idx];
+        }
+      }
+    }
+  }
+
+  // Drifting sakura petals
+  for (let r = 6; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const n = hash2D(c, r, 919);
+      if (r < 34 && c > 20 && c < 65 && n > 0.972) {
+        grid[r][c] = n > 0.986 ? 0xf4e4e7 : 0xe8b4be;
+      } else if (r >= 42 && n > 0.93) {
+        grid[r][c] = n > 0.965 ? 0xeed0d7 : 0xd996a4;
+      }
+    }
+  }
+
+  return grid;
+}
+
 /** ~64 columns x 44 rows = 2,816 dominoes */
 export const FUJI_SAKURA_MURAL: MuralMatrix = createFujiSakuraMural();
 
@@ -497,3 +691,6 @@ export const CELEBRATION_MURAL: MuralMatrix = createCelebrationMural();
 
 /** 30 columns x 20 rows = 600 dominoes */
 export const MINI_FUJI_MURAL: MuralMatrix = createMiniFujiMural();
+
+/** 84 columns x 50 rows = 4,200 dominoes */
+export const WORLD_JAPAN_MURAL: MuralMatrix = createWorldJapanMural();

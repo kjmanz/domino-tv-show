@@ -209,6 +209,17 @@ export class CameraDirector {
       );
       this.desiredLookAt.set(target[0], target[1] + 0.55, target[2]);
       dampingLambda = 6.5;
+    } else if (this.mode === 'overhead') {
+      const { minX, maxX, minZ, maxZ } = this.course.bounds;
+      const cx = (minX + maxX) * 0.5;
+      const cz = (minZ + maxZ) * 0.5;
+      const span = Math.max(maxX - minX, maxZ - minZ, 26);
+      const height = Math.max(26, Math.min(155, span * 0.85));
+
+      this.desiredPos.set(cx, height, cz + span * 0.22);
+      this.desiredLookAt.set(cx, 0, cz);
+      this.applySettingsTransform();
+      dampingLambda = 3.2;
     } else if (state.phase === 'completed') {
       const bounds = this.course.bounds;
       const lastZone = this.course.zones[this.course.zones.length - 1];
@@ -221,7 +232,7 @@ export class CameraDirector {
       const sweepAngle = this.idleClock * 0.06;
       const span = Math.max(
         22,
-        Math.min(48, Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.42)
+        Math.min(72, Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.42)
       );
 
       this.desiredPos.set(
@@ -232,17 +243,6 @@ export class CameraDirector {
       this.desiredLookAt.set(focusX, 0.5, focusZ);
       this.applySettingsTransform();
       dampingLambda = 2.0;
-    } else if (this.mode === 'overhead') {
-      const { minX, maxX, minZ, maxZ } = this.course.bounds;
-      const cx = (minX + maxX) * 0.5;
-      const cz = (minZ + maxZ) * 0.5;
-      const span = Math.max(maxX - minX, maxZ - minZ, 26);
-      const height = Math.max(26, Math.min(72, span * 0.92));
-
-      this.desiredPos.set(cx, height, cz + span * 0.22);
-      this.desiredLookAt.set(cx, 0, cz);
-      this.applySettingsTransform();
-      dampingLambda = 3.2;
     } else if (state.phase === 'ready') {
       const first = this.course.dominoes[0];
       const p = first ? first.position : trackedFront;

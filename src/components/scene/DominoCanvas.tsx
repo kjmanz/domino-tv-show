@@ -11,6 +11,7 @@ import type {
   CourseDefinition,
   DominoInstance,
 } from '../../types/domino';
+import { LandmarkBuilder } from './LandmarkBuilder';
 import { VenueBuilder } from './VenueBuilder';
 
 const TELEMETRY_INTERVAL_MS = 80;
@@ -225,16 +226,16 @@ export function DominoCanvas() {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xe6edf6);
-    scene.fog = new THREE.FogExp2(0xe6edf6, 0.0022);
+    scene.background = new THREE.Color(0xe8edf3);
+    scene.fog = new THREE.FogExp2(0xe8edf3, 0.0013);
 
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.2, 440);
+    const camera = new THREE.PerspectiveCamera(48, width / height, 0.2, 720);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.485;
     controls.minDistance = 2.5;
-    controls.maxDistance = 220;
+    controls.maxDistance = 380;
     controls.enabled = initialStore.cameraMode === 'orbit';
 
     // 2. Shared Domino Geometry & Material (bottom-center pivot at (0,0,0))
@@ -272,9 +273,12 @@ export function DominoCanvas() {
     stallBeacon.visible = false;
     scene.add(stallBeacon);
 
-    // 4. Venue, Audio, Course & Engine state
+    // 4. Venue, Landmarks, Audio, Course & Engine state
     const venue = new VenueBuilder();
     scene.add(venue.group);
+
+    const landmarkBuilder = new LandmarkBuilder();
+    scene.add(landmarkBuilder.group);
 
     const audioEngine = new AudioEngine();
     audioEngine.setMode(initialStore.audioMode);
@@ -417,6 +421,7 @@ export function DominoCanvas() {
       activeCourse = course;
       venue.fitToBounds(course.bounds);
       venue.buildCourseProps(course.props);
+      landmarkBuilder.buildLandmarks(course.landmarks ?? []);
       rebuildDominoMesh(course);
 
       disposeGimmickVisuals(scene, gimmickVisuals);
@@ -856,6 +861,7 @@ export function DominoCanvas() {
 
       controls.dispose();
       audioEngine.dispose();
+      landmarkBuilder.dispose();
       venue.dispose();
       disposeGimmickVisuals(scene, gimmickVisuals);
 

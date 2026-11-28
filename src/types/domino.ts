@@ -94,6 +94,37 @@ export interface GimmickDefinition {
   towerLayers?: number;
 }
 
+export type LandmarkType =
+  | 'torii_gate'
+  | 'machiya_house'
+  | 'pagoda_5'
+  | 'japanese_castle'
+  | 'euro_townhouse'
+  | 'clock_tower'
+  | 'canal_water'
+  | 'arch_bridge'
+  | 'colosseum'
+  | 'aqueduct'
+  | 'parthenon'
+  | 'arc_de_triomphe'
+  | 'eiffel_tower'
+  | 'pyramid'
+  | 'obelisk'
+  | 'taj_mahal'
+  | 'great_wall_tower'
+  | 'tokyo_tower'
+  | 'tokyo_building';
+
+export interface LandmarkDefinition {
+  id: string;
+  type: LandmarkType;
+  position: [number, number, number];
+  rotationY?: number;
+  scale?: number;
+  size?: [number, number, number];
+  color?: number;
+}
+
 export interface CourseDefinition {
   id: string;
   title: string;
@@ -110,6 +141,7 @@ export interface CourseDefinition {
   zones: ZoneDefinition[];
   dominoes: DominoInstance[];
   props: CourseProp[];
+  landmarks?: LandmarkDefinition[];
   cameraCues: CameraCue[];
   commentaryCues: CommentaryCue[];
   gimmicks: GimmickDefinition[];
