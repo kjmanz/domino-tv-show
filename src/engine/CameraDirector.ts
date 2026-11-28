@@ -16,11 +16,6 @@ export interface CameraUpdateState {
   stalledPosition?: [number, number, number];
 }
 
-function lerpAngle(current: number, target: number, alpha: number): number {
-  const diff = Math.atan2(Math.sin(target - current), Math.cos(target - current));
-  return current + diff * alpha;
-}
-
 /**
  * Automated Japanese TV-special broadcast camera director + OrbitControls bridge.
  * Supports smooth exponential damping across TV cues, drone chase, wide overhead,
@@ -38,7 +33,11 @@ export class CameraDirector {
   private slowMoScale = 1;
 
   private smoothedYaw = 0;
+  private anchorYaw = 0;
+  private anchorYawLocked = false;
   private idleClock = 0;
+  private readonly smoothedFront = new THREE.Vector3();
+  private frontInitialized = false;
   private readonly desiredPos = new THREE.Vector3();
   private readonly desiredLookAt = new THREE.Vector3();
   private readonly currentLookAt = new THREE.Vector3();
@@ -61,9 +60,12 @@ export class CameraDirector {
     this.slowMoRemaining = 0;
     this.slowMoScale = 1;
     this.initialized = false;
+    this.frontInitialized = false;
 
     const first = course.dominoes[0];
     this.smoothedYaw = first ? first.yaw : 0;
+    this.anchorYaw = first ? first.yaw : 0;
+    this.anchorYawLocked = true;
 
     if (first) {
       const fx = Math.sin(this.smoothedYaw);
@@ -108,7 +110,9 @@ export class CameraDirector {
 
   public onCameraCue(cue: CameraCue): void {
     this.activeCue = cue;
-    if (cue.mode === 'dramatic_slow') {
+    if (cue.mode === 'chase') {
+      this.anchorYawLocked = false;
+    } else if (cue.mode === 'dramatic_slow') {
       this.slowMoScale = cue.slowMotionScale ?? 0.28;
       this.slowMoRemaining = cue.slowMotionDurationSec ?? 3.5;
     }
@@ -147,13 +151,52 @@ export class CameraDirector {
 
     this.controls.enabled = false;
 
-    const yawAlpha = 1 - Math.exp(-2.4 * this.settings.smoothness * safeDt);
-    this.smoothedYaw = lerpAngle(this.smoothedYaw, state.frontYaw, yawAlpha);
+    const distToFront = Math.hypot(
+      state.frontPosition[0] - this.smoothedFront.x,
+      state.frontPosition[1] - this.smoothedFront.y,
+      state.frontPosition[2] - this.smoothedFront.z
+    );
+    if (!this.frontInitialized || distToFront > 18) {
+      this.smoothedFront.set(
+        state.frontPosition[0],
+        state.frontPosition[1],
+        state.frontPosition[2]
+      );
+      this.frontInitialized = true;
+    } else {
+      const frontAlpha = 1 - Math.exp(-3.0 * this.settings.smoothness * safeDt);
+      this.smoothedFront.x +=
+        (state.frontPosition[0] - this.smoothedFront.x) * frontAlpha;
+      this.smoothedFront.y +=
+        (state.frontPosition[1] - this.smoothedFront.y) * frontAlpha;
+      this.smoothedFront.z +=
+        (state.frontPosition[2] - this.smoothedFront.z) * frontAlpha;
+    }
+
+    const trackedFront: [number, number, number] = [
+      this.smoothedFront.x,
+      this.smoothedFront.y,
+      this.smoothedFront.z,
+    ];
+
+    if (!this.anchorYawLocked) {
+      this.anchorYaw = state.frontYaw;
+      this.anchorYawLocked = true;
+    }
+
+    const maxYawStep = 0.55 * this.settings.smoothness * safeDt;
+    const yawDiff = Math.atan2(
+      Math.sin(state.frontYaw - this.smoothedYaw),
+      Math.cos(state.frontYaw - this.smoothedYaw)
+    );
+    const cappedStep =
+      Math.sign(yawDiff) * Math.min(Math.abs(yawDiff), maxYawStep);
+    this.smoothedYaw += cappedStep;
 
     let dampingLambda = 4.2;
 
     if (state.phase === 'happening_stopped') {
-      const target = state.stalledPosition ?? state.frontPosition;
+      const target = state.stalledPosition ?? trackedFront;
       const fx = Math.sin(this.smoothedYaw);
       const fz = Math.cos(this.smoothedYaw);
       const rx = Math.cos(this.smoothedYaw);
@@ -175,7 +218,7 @@ export class CameraDirector {
       const focusZ = lastZone
         ? lastZone.startPosition[2]
         : (bounds.minZ + bounds.maxZ) * 0.5;
-      const sweepAngle = this.idleClock * 0.22;
+      const sweepAngle = this.idleClock * 0.06;
       const span = Math.max(
         22,
         Math.min(48, Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.42)
@@ -202,13 +245,13 @@ export class CameraDirector {
       dampingLambda = 3.2;
     } else if (state.phase === 'ready') {
       const first = this.course.dominoes[0];
-      const p = first ? first.position : state.frontPosition;
+      const p = first ? first.position : trackedFront;
       const yaw = first ? first.yaw : this.smoothedYaw;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
       const rx = Math.cos(yaw);
       const rz = -Math.sin(yaw);
-      const sway = Math.sin(this.idleClock * 0.8) * 0.35;
+      const sway = Math.sin(this.idleClock * 0.45) * 0.08;
 
       this.desiredPos.set(
         p[0] - fx * 4.2 + rx * (2.4 + sway),
@@ -219,12 +262,17 @@ export class CameraDirector {
       this.applySettingsTransform();
       dampingLambda = 4.0;
     } else if (this.mode === 'drone') {
-      this.computeChasePose(state.frontPosition, [3.2, 5.6, -9.2], [0, 0.6, 2.4]);
+      this.computeChasePose(
+        trackedFront,
+        [3.5, 6.8, -10.5],
+        [0, 0.5, 1.8],
+        this.smoothedYaw
+      );
       this.applySettingsTransform();
-      dampingLambda = 4.5;
+      dampingLambda = 2.6;
     } else {
       // 'tv' mode
-      dampingLambda = this.computeTvCuePose(state.frontPosition);
+      dampingLambda = this.computeTvCuePose(trackedFront);
       this.applySettingsTransform();
     }
 
@@ -269,12 +317,13 @@ export class CameraDirector {
   private computeChasePose(
     front: [number, number, number],
     localOffset: [number, number, number],
-    localLookOffset: [number, number, number]
+    localLookOffset: [number, number, number],
+    headingYaw: number = this.smoothedYaw
   ): void {
-    const fx = Math.sin(this.smoothedYaw);
-    const fz = Math.cos(this.smoothedYaw);
-    const rx = Math.cos(this.smoothedYaw);
-    const rz = -Math.sin(this.smoothedYaw);
+    const fx = Math.sin(headingYaw);
+    const fz = Math.cos(headingYaw);
+    const rx = Math.cos(headingYaw);
+    const rz = -Math.sin(headingYaw);
 
     this.desiredPos.set(
       front[0] + rx * localOffset[0] + fx * localOffset[2],
@@ -291,11 +340,14 @@ export class CameraDirector {
   private computeTvCuePose(front: [number, number, number]): number {
     const cue = this.activeCue;
     if (!cue) {
-      this.computeChasePose(front, [3.0, 4.8, -8.0], [0, 0.55, 2.5]);
-      return 4.2;
+      this.computeChasePose(front, [-6.5, 9.0, -10.5], [0, 0.5, 1.5], this.anchorYaw);
+      return 2.4;
     }
 
-    const lambda = 3.6 / Math.max(0.25, cue.transitionSeconds);
+    const lambda = Math.min(
+      2.6,
+      Math.max(1.1, 2.4 / Math.max(0.4, cue.transitionSeconds))
+    );
 
     if (cue.mode === 'fixed') {
       if (cue.position) {
@@ -340,7 +392,7 @@ export class CameraDirector {
         const lo = cue.lookAtOffset ?? [0, 0.75, 0];
         this.desiredLookAt.set(front[0] + lo[0], front[1] + lo[1], front[2] + lo[2]);
       }
-      return Math.max(4.5, lambda);
+      return Math.min(2.8, Math.max(1.8, lambda));
     }
 
     // 'chase'
@@ -349,9 +401,9 @@ export class CameraDirector {
       const look = cue.lookAt ?? front;
       this.desiredLookAt.set(look[0], look[1], look[2]);
     } else {
-      const off = cue.offset ?? [3.0, 4.8, -8.0];
-      const lo = cue.lookAtOffset ?? [0, 0.55, 2.5];
-      this.computeChasePose(front, off, lo);
+      const off = cue.offset ?? [-6.5, 9.0, -10.5];
+      const lo = cue.lookAtOffset ?? [0, 0.5, 1.5];
+      this.computeChasePose(front, off, lo, this.anchorYaw);
     }
     return lambda;
   }

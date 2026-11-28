@@ -31,9 +31,9 @@ export function buildFullCourse(): CourseDefinition {
   b.addCameraCue({
     triggerDominoId: 0,
     mode: 'chase',
-    offset: [-3.2, 2.8, -4.5],
-    lookAtOffset: [0, 0.5, 2.5],
-    transitionSeconds: 1.0,
+    offset: [-5.5, 6.5, -8.5],
+    lookAtOffset: [0, 0.5, 2.0],
+    transitionSeconds: 1.4,
   });
   b.addCommentaryCue({
     triggerDominoId: 0,
@@ -67,13 +67,13 @@ export function buildFullCourse(): CourseDefinition {
     curYaw = leg.endYaw;
     tailId = leg.lastId;
 
-    if (p === 5) {
+    if (p === 1) {
       b.addCameraCue({
         triggerDominoId: uTurn.firstId,
         mode: 'chase',
-        offset: [-5.5, 5.4, -6.5],
-        lookAtOffset: [1.5, 0.4, 2.0],
-        transitionSeconds: 1.4,
+        offset: [-9.5, 11.5, -12.0],
+        lookAtOffset: [2.0, 0.4, 1.0],
+        transitionSeconds: 1.8,
       });
       b.addCommentaryCue({
         triggerDominoId: uTurn.firstId,
