@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Eye,
   EyeOff,
   Music,
@@ -187,17 +188,22 @@ export function ControlDock() {
     };
   }, []);
 
+  const hideDock = () => {
+    setTuningOpen(false);
+    toggleHud(false);
+  };
+
   if (!hudVisible) {
     return (
       <div className="pointer-events-none fixed right-3 bottom-3 z-30">
         <button
           type="button"
           onClick={() => toggleHud(true)}
-          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/70 px-3 py-1.5 text-xs font-medium text-slate-200 opacity-15 shadow-lg backdrop-blur-md transition-opacity duration-200 hover:opacity-100 focus:opacity-100"
-          title="UI表示 (H)"
+          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 px-3 py-1.5 text-xs font-medium text-slate-200 opacity-45 shadow-lg backdrop-blur-md transition-opacity duration-200 hover:opacity-100 focus:opacity-100"
+          title="操作バーを表示 (H)"
         >
           <Eye className="h-3.5 w-3.5" />
-          UI表示 (H)
+          操作バーを表示 (H)
         </button>
       </div>
     );
@@ -387,6 +393,19 @@ export function ControlDock() {
             </div>
           </div>
         )}
+
+        {/* Centered Collapse Tab above dock lip */}
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={hideDock}
+            className="pointer-events-auto inline-flex cursor-pointer items-center justify-center rounded-t-lg border border-b-0 border-white/12 bg-slate-950/70 px-3 py-0.5 text-slate-300 opacity-75 backdrop-blur-md transition hover:text-white hover:opacity-100"
+            aria-label="操作バーを隠す"
+            title="隠す (H)"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+        </div>
 
         {/* Main Floating Dock */}
         <div className="pointer-events-auto flex flex-col gap-2 rounded-2xl border border-white/12 bg-slate-950/75 px-3 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-md sm:px-4">
@@ -610,11 +629,12 @@ export function ControlDock() {
 
               <button
                 type="button"
-                onClick={() => toggleHud(false)}
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/15 hover:text-white"
-                title="UIを隠す (H)"
+                onClick={hideDock}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/15 hover:text-white"
+                title="操作バーとUIを隠す (H)"
               >
                 <EyeOff className="h-3.5 w-3.5" />
+                <span>隠す</span>
               </button>
             </div>
           </div>
