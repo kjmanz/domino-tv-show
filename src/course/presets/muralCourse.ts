@@ -97,10 +97,10 @@ export function buildMuralCourse(): CourseDefinition {
     durationMs: 3400,
   });
 
-  // Smooth 180-degree turnaround before curving toward Mural 1 bottom-center
+  // Turn North (-Z) after heart gate so return curve stays north of slalom/heart (z < 36)
   const mural1Center: Vec3 = [-20, 0, 8];
   const mural1Lead = getMuralEntryLead(mural1Center, FUJI_SAKURA_MURAL, 32);
-  const z2Turn = b.addArc(heart.endPos, heart.endYaw, 3.0, -Math.PI * 0.85, (i, n) =>
+  const z2Turn = b.addArc(heart.endPos, heart.endYaw, 3.5, Math.PI / 2, (i, n) =>
     studioGradientColor(i / n, BRIDGE_PALETTE),
   heart.lastId);
   const toMural1 = b.addConnectorCurve(
@@ -142,21 +142,63 @@ export function buildMuralCourse(): CourseDefinition {
     durationMs: 4500,
   });
 
-  // Exit straight out of Mural 1 top-center (0, entryCol) moving -Z, then arc over to Mural 2 bottom-center!
-  const exitLeadPos: Vec3 = [mural1.topCenterPos[0], 0, mural1.topCenterPos[2] - 0.54];
+  // Exit straight out of Mural 1 top-center moving -Z, then route through the center aisle (x=0.5)
+  // between Mural 1 (x <= -4) and Mural 2 (x >= +5) to Mural 2's bottom feeder lead!
+  const exitLeadPos: Vec3 = [mural1.topCenterPos[0], 0, mural1.topCenterPos[2] - 0.52];
   const exitLead = b.addDomino(exitLeadPos, Math.PI, 0xd4a44c, { isSpecial: true });
   b.link(mural1.topCenterId, exitLead);
+
+  const exitStraight = b.addStraight(
+    exitLeadPos,
+    Math.PI,
+    3.5,
+    (i, n) => studioGradientColor(i / n, BRIDGE_PALETTE),
+    exitLead,
+    { includeStart: false },
+  );
+  const exitTurnEast = b.addArc(
+    exitStraight.endPos,
+    Math.PI,
+    2.5,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, BRIDGE_PALETTE),
+    exitStraight.lastId,
+  );
+  const exitNorthLeg = b.addStraight(
+    exitTurnEast.endPos,
+    Math.PI / 2,
+    14.5,
+    (i, n) => studioGradientColor(i / n, BRIDGE_PALETTE),
+    exitTurnEast.lastId,
+    { includeStart: false },
+  );
+  const exitTurnSouth = b.addArc(
+    exitNorthLeg.endPos,
+    Math.PI / 2,
+    2.5,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, BRIDGE_PALETTE),
+    exitNorthLeg.lastId,
+  );
+  const centerAisleRun = b.addStraight(
+    exitTurnSouth.endPos,
+    0,
+    27,
+    (i, n) => studioGradientColor(i / n, BRIDGE_PALETTE),
+    exitTurnSouth.lastId,
+    { includeStart: false },
+  );
 
   const mural2Center: Vec3 = [20, 0, 8];
   const mural2Lead = getMuralEntryLead(mural2Center, CELEBRATION_MURAL, 30);
   const bridgeLoop = b.addConnectorCurve(
-    exitLeadPos,
-    Math.PI,
+    centerAisleRun.endPos,
+    centerAisleRun.endYaw,
     mural2Lead.pos,
     mural2Lead.yaw,
     (i, n) => studioGradientColor(i / n, BRIDGE_PALETTE),
-    exitLead,
-    0.55,
+    centerAisleRun.lastId,
+    0.42,
     DOMINO_STEP,
   );
 

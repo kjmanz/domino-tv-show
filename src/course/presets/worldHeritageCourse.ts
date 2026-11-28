@@ -245,21 +245,45 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     b,
     z1EastFirstLeg.endPos,
     z1EastFirstLeg.endYaw,
-    9,
+    4,
     60,
-    0.76,
+    0.78,
     -1,
     KYOTO_PALETTE,
     z1EastFirstLeg.lastId,
   );
 
-  const z1ToZ2 = b.addConnectorCurve(
+  const z1ExitTurn = b.addArc(
     z1EastSerp.endPos,
     z1EastSerp.endYaw,
-    [-54 - DOMINO_STEP, 0, -44],
+    2.2,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, KYOTO_PALETTE),
+    z1EastSerp.lastId,
+  );
+  const z1ExitTurnSouth = b.addArc(
+    z1ExitTurn.endPos,
+    z1ExitTurn.endYaw,
+    2.0,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, KYOTO_PALETTE),
+    z1ExitTurn.lastId,
+  );
+  const z1ExitSouthRun = b.addStraight(
+    z1ExitTurnSouth.endPos,
+    z1ExitTurnSouth.endYaw,
+    28.5,
+    (i, n) => studioGradientColor(i / n, KYOTO_PALETTE),
+    z1ExitTurnSouth.lastId,
+    { includeStart: false },
+  );
+  const z1ToZ2 = b.addArc(
+    z1ExitSouthRun.endPos,
+    z1ExitSouthRun.endYaw,
+    1.7,
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, HIMEJI_PALETTE),
-    z1EastSerp.lastId,
+    z1ExitSouthRun.lastId,
   );
   b.endZone();
 
@@ -327,7 +351,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
   const castleSplit = b.addMultiLaneSection(
     himejiAve.endPos,
     himejiAve.endYaw,
-    36,
+    32,
     2,
     (u, lane) => (lane === 0 ? 1 : -1) * Math.max(0.4, Math.pow(Math.sin(Math.PI * u), 0.35) * 14.8),
     (lane, i, n) =>
@@ -441,14 +465,22 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     z2SouthLeg.lastId,
   );
 
-  // Route east of Himeji Castle along x=+3 -> Zone 3 entry (+8, -64)
-  const z2ExitTurn = b.addArc(
+  // Route east of Himeji Castle along x=+5 (east of z2Bridge at x=+2) -> Zone 3 entry (+8, -64)
+  const z2ExitLeg = b.addStraight(
     z2SouthSerp.endPos,
     z2SouthSerp.endYaw,
-    3.5,
-    Math.PI / 2,
+    11.0,
     (i, n) => studioGradientColor(i / n, HIMEJI_PALETTE),
     z2SouthSerp.lastId,
+    { includeStart: false },
+  );
+  const z2ExitTurn = b.addArc(
+    z2ExitLeg.endPos,
+    z2ExitLeg.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, HIMEJI_PALETTE),
+    z2ExitLeg.lastId,
   );
   const z2ExitRun = b.addStraight(
     z2ExitTurn.endPos,
@@ -583,50 +615,90 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     z3BridgeLead.lastId,
   );
 
-  // South Canal Plaza: 4-lane Diamond Cross (x: +14..+52, z = -31) + Cobblestone serpentine (z: -24..-8)
-  const z3ToDiamond = b.addConnectorCurve(
+  // South Canal Plaza: exit straight south 6m, run east along z=-29, U-turn onto 4-lane Diamond at z=-23
+  const bridgeClearRun = b.addStraight(
     bridgeCross.endPos,
     bridgeCross.endYaw,
-    [52, 0, -31],
-    -Math.PI / 2,
+    6.0,
     (i, n) => studioGradientColor(i / n, EURO_PALETTE),
     bridgeCross.lastId,
+    { includeStart: false },
+  );
+  const bridgeTurnEast = b.addArc(
+    bridgeClearRun.endPos,
+    bridgeClearRun.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, EURO_PALETTE),
+    bridgeClearRun.lastId,
+  );
+  const bridgeEastRun = b.addStraight(
+    bridgeTurnEast.endPos,
+    bridgeTurnEast.endYaw,
+    15.0,
+    (i, n) => studioGradientColor(i / n, EURO_PALETTE),
+    bridgeTurnEast.lastId,
+    { includeStart: false },
+  );
+  const z3DiamondUTurn = b.addArc(
+    bridgeEastRun.endPos,
+    bridgeEastRun.endYaw,
+    3.0,
+    -Math.PI,
+    (i, n) => studioGradientColor(i / n, EURO_PALETTE),
+    bridgeEastRun.lastId,
   );
 
   const z3Diamond = b.addMultiLaneSection(
-    z3ToDiamond.endPos,
-    z3ToDiamond.endYaw,
-    38,
+    z3DiamondUTurn.endPos,
+    z3DiamondUTurn.endYaw,
+    37,
     4,
-    (u, lane) => (1 - Math.abs(2 * u - 1)) * [-4.8, -2.0, 2.0, 4.8][lane],
+    (u, lane) => (1 - Math.abs(2 * u - 1)) * [-4.5, -1.9, 1.9, 4.5][lane],
     (lane) => [0xf3eee6, 0xb8c0c8, 0x64748b, 0x3d4654][lane],
-    z3ToDiamond.lastId,
+    z3DiamondUTurn.lastId,
   );
 
   b.addHappeningCandidate(z3Diamond.ids[Math.floor(z3Diamond.ids.length * 0.5)]);
 
-  // Dense South European serpentine stepping South (x: +14..+52, z: -24..-8, 10 passes of 38m)
-  const z3SouthLead = b.addConnectorCurve(
+  // Dense South European serpentine stepping South (x: +14..+52, z: -15..-7, 5 passes of 38m)
+  const z3SouthTurn = b.addArc(
     z3Diamond.endPos,
     z3Diamond.endYaw,
-    [14, 0, -24],
+    2.0,
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, EURO_PALETTE),
     z3Diamond.lastId,
   );
+  const z3SouthDrop = b.addStraight(
+    z3SouthTurn.endPos,
+    z3SouthTurn.endYaw,
+    4.0,
+    (i, n) => studioGradientColor(i / n, EURO_PALETTE),
+    z3SouthTurn.lastId,
+    { includeStart: false },
+  );
+  const z3SouthTurnEast = b.addArc(
+    z3SouthDrop.endPos,
+    z3SouthDrop.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, EURO_PALETTE),
+    z3SouthDrop.lastId,
+  );
   const z3SouthLeg = b.addStraight(
-    z3SouthLead.endPos,
-    z3SouthLead.endYaw,
+    z3SouthTurnEast.endPos,
+    z3SouthTurnEast.endYaw,
     38,
     (i, n) => studioGradientColor(i / n, EURO_PALETTE),
-    z3SouthLead.lastId,
+    z3SouthTurnEast.lastId,
     { includeStart: false },
   );
   const z3SouthSerp = addSerpentineBlock(
     b,
     z3SouthLeg.endPos,
     z3SouthLeg.endYaw,
-    10,
+    4,
     38,
     0.78,
     -1,
@@ -634,19 +706,43 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     z3SouthLeg.lastId,
   );
 
-  // Exit south of canal toward Zone 4 entry (+62, -34)
-  const z3ToZ4 = b.addConnectorCurve(
+  // Route north along x=58 (east of z3DiamondUTurn at x<=54 and west of aqueduct x=64.5) to Zone 4 entry (+59, -34)
+  const z3ExitEast = b.addStraight(
     z3SouthSerp.endPos,
     z3SouthSerp.endYaw,
-    [62 - DOMINO_STEP, 0, -34],
+    4.0,
+    (i, n) => studioGradientColor(i / n, EURO_PALETTE),
+    z3SouthSerp.lastId,
+    { includeStart: false },
+  );
+  const z3ExitTurnNorth = b.addArc(
+    z3ExitEast.endPos,
+    z3ExitEast.endYaw,
+    2.0,
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, ROME_PALETTE),
-    z3SouthSerp.lastId,
+    z3ExitEast.lastId,
+  );
+  const z3ExitNorthRun = b.addStraight(
+    z3ExitTurnNorth.endPos,
+    z3ExitTurnNorth.endYaw,
+    21.0,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    z3ExitTurnNorth.lastId,
+    { includeStart: false },
+  );
+  const z3ToZ4 = b.addConnectorCurve(
+    z3ExitNorthRun.endPos,
+    z3ExitNorthRun.endYaw,
+    [59 - DOMINO_STEP, 0, -34],
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    z3ExitNorthRun.lastId,
   );
   b.endZone();
 
   // =========================================================================
-  // ZONE 4: Rome Colosseum, Aqueduct & Parthenon (x: +62..+114, z: -82..+6)
+  // ZONE 4: Rome Colosseum, Aqueduct & Parthenon (x: +59..+114, z: -82..+6)
   // =========================================================================
   b.beginZone(
     'zone-4',
@@ -655,7 +751,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     '巨大水道橋の鉄球カラクリからコロッセオ闘技場の大連鎖へ',
   );
 
-  const z4EntryId = b.addDomino([62, 0, -34], Math.PI / 2, 0xd4a44c, { isSpecial: true });
+  const z4EntryId = b.addDomino([59, 0, -34], Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(z3ToZ4.lastId, z4EntryId);
 
   landmarks.push(
@@ -679,14 +775,31 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     },
   );
 
-  // North-East Parthenon courtyard serpentine (x: +74..+93, z: -80..-52, 11 passes)
-  const z4NorthLead = b.addConnectorCurve(
-    [62, 0, -34],
+  // North-East Parthenon courtyard serpentine (x: +74..+93, z: -79..-61.8, 11 passes, ending west at x=74)
+  // Turn north along x=60.5 (clear west of aqueduct at x=64.5)
+  const z4NorthTurn = b.addArc(
+    [59, 0, -34],
     Math.PI / 2,
-    [74, 0, -79],
+    1.5,
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, ROME_PALETTE),
     z4EntryId,
+  );
+  const z4WestClearRun = b.addStraight(
+    z4NorthTurn.endPos,
+    z4NorthTurn.endYaw,
+    39,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    z4NorthTurn.lastId,
+    { includeStart: false },
+  );
+  const z4NorthLead = b.addConnectorCurve(
+    z4WestClearRun.endPos,
+    z4WestClearRun.endYaw,
+    [74, 0, -79],
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    z4WestClearRun.lastId,
   );
   const z4NorthLeg = b.addStraight(
     z4NorthLead.endPos,
@@ -700,7 +813,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     b,
     z4NorthLeg.endPos,
     z4NorthLeg.endYaw,
-    15,
+    11,
     18,
     0.78,
     -1,
@@ -739,7 +852,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     (i, n) => studioGradientColor(i / Math.max(1, n), ROME_PALETTE),
   );
 
-  // Route north of Colosseum outer wall (z <= -51) then enter cleanly via -Z portal (92, 0, -50 -> -41)
+  // Route cleanly around z=-49.7 (south of z4NorthSerp z<=-61) then enter Colosseum via -Z portal (92, 0, -47.7 -> -42)
   const colosseumU = b.addArc(
     ballRun.endPos,
     ballRun.endYaw,
@@ -751,23 +864,39 @@ export function buildWorldHeritageCourse(): CourseDefinition {
   const colosseumNorthRun = b.addStraight(
     colosseumU.endPos,
     colosseumU.endYaw,
-    15,
+    11.5,
     (i, n) => studioGradientColor(i / n, ROME_PALETTE),
     colosseumU.lastId,
     { includeStart: false },
   );
-  const colosseumEnter = b.addConnectorCurve(
+  const colosseumTurnEast = b.addArc(
     colosseumNorthRun.endPos,
     colosseumNorthRun.endYaw,
-    [92, 0, -50],
-    0,
+    2.0,
+    -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, ROME_PALETTE),
     colosseumNorthRun.lastId,
+  );
+  const colosseumEastRun = b.addStraight(
+    colosseumTurnEast.endPos,
+    colosseumTurnEast.endYaw,
+    14.0,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    colosseumTurnEast.lastId,
+    { includeStart: false },
+  );
+  const colosseumEnter = b.addArc(
+    colosseumEastRun.endPos,
+    colosseumEastRun.endYaw,
+    2.1,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    colosseumEastRun.lastId,
   );
   const colosseumEntryRun = b.addStraight(
     colosseumEnter.endPos,
     colosseumEnter.endYaw,
-    9.0,
+    5.6,
     (i, n) => studioGradientColor(i / n, ROME_PALETTE),
     colosseumEnter.lastId,
     { includeStart: false },
@@ -781,47 +910,70 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     transitionSeconds: 1.4,
   });
 
-  // 4 concentric arena arcs sweeping cleanly inside Colosseum innerRadius=8.5
+  // 4 concentric arena arcs sweeping cleanly inside Colosseum innerRadius=8.5 with wide non-pinching spread
   const arenaRing = b.addMultiLaneSection(
     colosseumEntryRun.endPos,
     0,
-    14,
+    16,
     4,
     (u, lane) => {
-      const arc = Math.sin(Math.PI * u);
-      const r = [-6.4, -3.6, 3.6, 6.4][lane];
-      return r * arc;
+      const a = Math.sin(Math.PI * u);
+      const base = [-1.5, -0.5, 0.5, 1.5][lane];
+      const peak = [-5.8, -3.0, 3.0, 5.8][lane];
+      return base * (1 - a) + peak * a;
     },
     (lane) => ROME_PALETTE[lane],
     colosseumEntryRun.lastId,
   );
 
-  // Exit straight out of +Z portal well past outerRadius=13.5 (to z=-16) before turning west
+  // Exit straight out of +Z portal past outerRadius=13.5, then turn west along z=-19 cleanly into South Rome serpentine
   const colosseumExitRun = b.addStraight(
     arenaRing.endPos,
     0,
-    11.0,
+    5.0,
     (i, n) => studioGradientColor(i / n, ROME_PALETTE),
     arenaRing.lastId,
     { includeStart: false },
   );
-
-  // South Rome plaza serpentine (x: +68..+110, z: -14..+5, 11 horizontal passes)
-  const z4SouthLead = b.addConnectorCurve(
+  const z4SouthTurnWest = b.addArc(
     colosseumExitRun.endPos,
     colosseumExitRun.endYaw,
-    [70, 0, -14],
+    2.0,
     -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, ROME_PALETTE),
     colosseumExitRun.lastId,
   );
-  const z4SouthTurn = b.addArc(
-    z4SouthLead.endPos,
-    z4SouthLead.endYaw,
-    1.2,
-    Math.PI,
+  const z4SouthWestRun = b.addStraight(
+    z4SouthTurnWest.endPos,
+    z4SouthTurnWest.endYaw,
+    20.0,
     (i, n) => studioGradientColor(i / n, ROME_PALETTE),
-    z4SouthLead.lastId,
+    z4SouthTurnWest.lastId,
+    { includeStart: false },
+  );
+  const z4SouthTurnDown = b.addArc(
+    z4SouthWestRun.endPos,
+    z4SouthWestRun.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    z4SouthWestRun.lastId,
+  );
+  const z4SouthDrop = b.addStraight(
+    z4SouthTurnDown.endPos,
+    z4SouthTurnDown.endYaw,
+    4.0,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    z4SouthTurnDown.lastId,
+    { includeStart: false },
+  );
+  const z4SouthTurn = b.addArc(
+    z4SouthDrop.endPos,
+    z4SouthDrop.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, ROME_PALETTE),
+    z4SouthDrop.lastId,
   );
   const z4SouthLeg = b.addStraight(
     z4SouthTurn.endPos,
@@ -835,7 +987,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     b,
     z4SouthLeg.endPos,
     z4SouthLeg.endYaw,
-    11,
+    6,
     38,
     0.78,
     -1,
@@ -843,13 +995,21 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     z4SouthLeg.lastId,
   );
 
-  const z4ToZ5 = b.addConnectorCurve(
+  const z4ExitTurn = b.addArc(
     z4SouthSerp.endPos,
     z4SouthSerp.endYaw,
+    2.0,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PARIS_PALETTE),
+    z4SouthSerp.lastId,
+  );
+  const z4ToZ5 = b.addConnectorCurve(
+    z4ExitTurn.endPos,
+    z4ExitTurn.endYaw,
     [108, 0, 10 - DOMINO_STEP],
     0,
     (i, n) => studioGradientColor(i / n, PARIS_PALETTE),
-    z4SouthSerp.lastId,
+    z4ExitTurn.lastId,
   );
   b.endZone();
 
@@ -1002,7 +1162,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
   const z5ToZ6 = b.addConnectorCurve(
     z5ExitArc.endPos,
     z5ExitArc.endYaw,
-    [52 + DOMINO_STEP, 0, 74],
+    [49 + DOMINO_STEP, 0, 74],
     -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
     z5ExitArc.lastId,
@@ -1019,7 +1179,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     '双子のオベリスクを抜け、三大ピラミッドを囲む砂漠の大幾何学列',
   );
 
-  const z6EntryId = b.addDomino([52, 0, 74], -Math.PI / 2, 0xd4a44c, { isSpecial: true });
+  const z6EntryId = b.addDomino([49, 0, 74], -Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(z5ToZ6.lastId, z6EntryId);
 
   landmarks.push(
@@ -1044,77 +1204,93 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     durationMs: 4200,
   });
 
-  // 4-lane Diamond/Chevron Ceremonial Avenue between the Obelisks (x: +52 -> +8, z = 74)
+  // 4-lane Diamond/Chevron Ceremonial Avenue between the Obelisks (x: +49 -> +13, z = 74)
   const obeliskDiamond = b.addMultiLaneSection(
-    [52, 0, 74],
+    [49, 0, 74],
     -Math.PI / 2,
-    42,
+    36,
     4,
     (u, lane) => (1 - Math.abs(2 * u - 1)) * [-4.5, -1.8, 1.8, 4.5][lane],
     (lane) => GIZA_PALETTE[lane],
     z6EntryId,
   );
 
-  // South Desert Serpentine (x: +10..+48, z: +81..+89, 5 passes of 38m)
-  const z6SouthLead = b.addConnectorCurve(
+  // South Desert Serpentine (x: +12.5..+48.5, z: +83.5..+88.2, 3 passes, ending west at x=12.5)
+  const z6SouthTurn = b.addArc(
     obeliskDiamond.endPos,
     obeliskDiamond.endYaw,
-    [10, 0, 82],
+    2.5,
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
     obeliskDiamond.lastId,
   );
-  const z6SouthLeg = b.addStraight(
-    z6SouthLead.endPos,
-    z6SouthLead.endYaw,
-    38,
+  const z6SouthDrop = b.addStraight(
+    z6SouthTurn.endPos,
+    z6SouthTurn.endYaw,
+    5.0,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
-    z6SouthLead.lastId,
+    z6SouthTurn.lastId,
+    { includeStart: false },
+  );
+  const z6SouthTurnEast = b.addArc(
+    z6SouthDrop.endPos,
+    z6SouthDrop.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
+    z6SouthDrop.lastId,
+  );
+  const z6SouthLeg = b.addStraight(
+    z6SouthTurnEast.endPos,
+    z6SouthTurnEast.endYaw,
+    36,
+    (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
+    z6SouthTurnEast.lastId,
     { includeStart: false },
   );
   const z6SouthSerp = addSerpentineBlock(
     b,
     z6SouthLeg.endPos,
     z6SouthLeg.endYaw,
-    4,
-    38,
+    3,
+    36,
     0.78,
     -1,
     GIZA_PALETTE,
     z6SouthLeg.lastId,
   );
 
-  // East desert avenue along x = +50.5 past Small Pyramid -> North desert serpentine (z: +11..+18)
-  const z6EastTurn = b.addArc(
+  // Route west of Obelisks along x = +9.0 (clear of x=10.5 drop and pyramid-mid x>=12.08) -> North desert serpentine
+  const z6WestTurnNorth = b.addArc(
     z6SouthSerp.endPos,
     z6SouthSerp.endYaw,
-    2.0,
-    Math.PI / 2,
+    3.5,
+    -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
     z6SouthSerp.lastId,
   );
-  const z6EastRun = b.addStraight(
-    z6EastTurn.endPos,
-    z6EastTurn.endYaw,
-    60,
+  const z6WestRunNorth = b.addStraight(
+    z6WestTurnNorth.endPos,
+    z6WestTurnNorth.endYaw,
+    66,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
-    z6EastTurn.lastId,
+    z6WestTurnNorth.lastId,
     { includeStart: false },
   );
-  const z6NorthLead = b.addConnectorCurve(
-    z6EastRun.endPos,
-    z6EastRun.endYaw,
-    [49, 0, 19],
+  const z6NorthTurnEast = b.addArc(
+    z6WestRunNorth.endPos,
+    z6WestRunNorth.endYaw,
+    2.0,
     -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
-    z6EastRun.lastId,
+    z6WestRunNorth.lastId,
   );
   const z6NorthLeg = b.addStraight(
-    z6NorthLead.endPos,
-    z6NorthLead.endYaw,
-    42,
+    z6NorthTurnEast.endPos,
+    z6NorthTurnEast.endYaw,
+    38,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
-    z6NorthLead.lastId,
+    z6NorthTurnEast.lastId,
     { includeStart: false },
   );
   const z6NorthSerp = addSerpentineBlock(
@@ -1122,40 +1298,48 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     z6NorthLeg.endPos,
     z6NorthLeg.endYaw,
     5,
-    42,
+    38,
     0.78,
-    -1,
+    1,
     GIZA_PALETTE,
     z6NorthLeg.lastId,
   );
 
-  // West Pyramids Serpentine (x: +2.2..+8.5, z: +20..+44, 4 passes of 24m)
-  const z6WestLead = b.addConnectorCurve(
+  // West Pyramids Serpentine (x: +3.8..+7.0, z: +24..+34, 2 passes) cleanly west of x=+9.0 corridor
+  const z6WestClear = b.addStraight(
     z6NorthSerp.endPos,
     z6NorthSerp.endYaw,
-    [8.5, 0, 21],
-    0,
+    2.5,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
     z6NorthSerp.lastId,
+    { includeStart: false },
   );
-  const z6WestLeg = b.addStraight(
-    z6WestLead.endPos,
-    z6WestLead.endYaw,
-    24,
+  const z6WestTurnSouth = b.addArc(
+    z6WestClear.endPos,
+    z6WestClear.endYaw,
+    1.5,
+    Math.PI / 2,
     (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
-    z6WestLead.lastId,
+    z6WestClear.lastId,
+  );
+  const z6WestApproach = b.addStraight(
+    z6WestTurnSouth.endPos,
+    z6WestTurnSouth.endYaw,
+    13.6,
+    (i, n) => studioGradientColor(i / n, GIZA_PALETTE),
+    z6WestTurnSouth.lastId,
     { includeStart: false },
   );
   const z6WestSerp = addSerpentineBlock(
     b,
-    z6WestLeg.endPos,
-    z6WestLeg.endYaw,
-    4,
-    24,
+    z6WestApproach.endPos,
+    z6WestApproach.endYaw,
+    2,
+    10,
     0.78,
     -1,
     GIZA_PALETTE,
-    z6WestLeg.lastId,
+    z6WestApproach.lastId,
   );
 
   b.addHappeningCandidate(z6WestSerp.ids[Math.floor(z6WestSerp.ids.length * 0.5)]);
@@ -1185,7 +1369,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
 
   landmarks.push(
     { id: 'india-taj-mahal', type: 'taj_mahal', position: [-26, 0, 22], scale: 0.95 },
-    { id: 'china-great-wall', type: 'great_wall_tower', position: [-7, 0, 47], scale: 1.0 },
+    { id: 'china-great-wall', type: 'great_wall_tower', position: [-7, 0, 50], scale: 1.0 },
   );
 
   b.addCameraCue({
@@ -1202,22 +1386,22 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     durationMs: 4200,
   });
 
-  // Symmetrical 4-lane reflecting-pool ribbon in front of Taj Mahal (x: +2 -> -46, z = 36)
+  // Symmetrical 4-lane reflecting-pool ribbon in front of Taj Mahal (x: +2 -> -42, z = 36)
   const tajPool = b.addMultiLaneSection(
     [2, 0, 36],
     -Math.PI / 2,
-    46,
+    44,
     4,
     (u, lane) => [-3.6, -1.2, 1.2, 3.6][lane] + 0.5 * Math.sin(u * Math.PI * 3),
     (lane) => TAJ_SPIRAL_PALETTE[lane],
     z7EntryId,
   );
 
-  // North Taj wing serpentine (x: -50..-37, z: +11..+30, 7 passes ending at north-west corner)
+  // North Taj wing serpentine (x: -48..-38, z: +11..+30, 5 passes ending on west side [-49, 12])
   const z7NorthLead = b.addConnectorCurve(
     tajPool.endPos,
     tajPool.endYaw,
-    [-49, 0, 30],
+    [-46, 0, 30],
     Math.PI,
     (i, n) => studioGradientColor(i / n, TAJ_SPIRAL_PALETTE),
     tajPool.lastId,
@@ -1234,45 +1418,53 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     b,
     z7NorthLeg.endPos,
     z7NorthLeg.endYaw,
-    6,
+    5,
     18,
     0.78,
-    -1,
+    1,
     TAJ_SPIRAL_PALETTE,
     z7NorthLeg.lastId,
   );
 
-  // Route cleanly north of Taj Mahal (-26, 22) along z=11 to East wing (-10.5, 11) -> straight down x=-7 into Great Wall gate
-  const tajNorthRun = b.addConnectorCurve(
+  // Route around WEST of Taj Pool (x=-51) down to z=43, then east along z=43 to Great Wall gate (-7, 50)
+  const tajWestRun = b.addConnectorCurve(
     z7NorthSerp.endPos,
     z7NorthSerp.endYaw,
-    [-10.5, 0, 11],
-    Math.PI / 2,
+    [-51, 0, 42],
+    0,
     (i, n) => studioGradientColor(i / n, TAJ_SPIRAL_PALETTE),
     z7NorthSerp.lastId,
   );
-  const tajEastDescent = b.addArc(
-    tajNorthRun.endPos,
-    tajNorthRun.endYaw,
-    3.5,
-    -Math.PI / 2,
+  const tajSouthTurn = b.addArc(
+    tajWestRun.endPos,
+    tajWestRun.endYaw,
+    2.0,
+    Math.PI / 2,
     (i, n) => studioGradientColor(i / n, TAJ_SPIRAL_PALETTE),
-    tajNorthRun.lastId,
+    tajWestRun.lastId,
   );
-  const wallLead = b.addStraight(
-    tajEastDescent.endPos,
-    0,
-    26.5,
+  const tajSouthEast = b.addStraight(
+    tajSouthTurn.endPos,
+    tajSouthTurn.endYaw,
+    39,
     (i, n) => studioGradientColor(i / n, TAJ_SPIRAL_PALETTE),
-    tajEastDescent.lastId,
+    tajSouthTurn.lastId,
     { includeStart: false },
   );
-  const wallPass = b.addStraight(
-    wallLead.endPos,
-    0,
-    12,
+  const wallTurn = b.addArc(
+    tajSouthEast.endPos,
+    tajSouthEast.endYaw,
+    3.0,
+    -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, TAJ_SPIRAL_PALETTE),
-    wallLead.lastId,
+    tajSouthEast.lastId,
+  );
+  const wallPass = b.addStraight(
+    wallTurn.endPos,
+    0,
+    10,
+    (i, n) => studioGradientColor(i / n, TAJ_SPIRAL_PALETTE),
+    wallTurn.lastId,
     { includeStart: false },
   );
 
@@ -1354,7 +1546,7 @@ export function buildWorldHeritageCourse(): CourseDefinition {
   b.link(z7ToZ8.lastId, z8EntryId);
 
   landmarks.push(
-    { id: 'tokyo-tower', type: 'tokyo_tower', position: [-84, 0, 64], scale: 1.05 },
+    { id: 'tokyo-tower', type: 'tokyo_tower', position: [-84, 0, 64], scale: 1.15 },
     { id: 'tokyo-bldg-w1', type: 'tokyo_building', position: [-102, 0, 58], size: [7.5, 22, 7.5], color: 0x475569 },
     { id: 'tokyo-bldg-w2', type: 'tokyo_building', position: [-104, 0, 74], size: [7.0, 17, 7.0], color: 0x64748b },
     { id: 'tokyo-bldg-e1', type: 'tokyo_building', position: [-66, 0, 58], size: [7.5, 20, 7.5], color: 0x526071 },
@@ -1385,13 +1577,13 @@ export function buildWorldHeritageCourse(): CourseDefinition {
     durationMs: 4600,
   });
 
-  // 12-lane boulevard passing cleanly under Tokyo Tower (clearWidth >= 7.35, 12 lanes fit inside ±2.75!)
+  // 12-lane boulevard passing cleanly under Tokyo Tower (clearWidth >= 8.05, 12 lanes fit inside ±3.52!)
   const tokyo12 = b.addMultiLaneSection(
     tokyoLead.endPos,
     Math.PI,
     42,
     12,
-    (u, lane) => (lane - 5.5) * 0.48 + 0.12 * Math.sin(u * Math.PI * 2),
+    (u, lane) => (lane - 5.5) * 0.64 + 0.1 * Math.sin(u * Math.PI * 2),
     (lane) => hslToHex(205 + lane * 2, 0.26, 0.44 + (lane / 11) * 0.4),
     tokyoLead.lastId,
   );

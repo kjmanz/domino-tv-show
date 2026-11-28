@@ -17,6 +17,99 @@ import { VenueBuilder } from './VenueBuilder';
 const TELEMETRY_INTERVAL_MS = 80;
 const UNIT_SCALE = new THREE.Vector3(1, 1, 1);
 
+function createBeveledDominoGeometry(
+  width = 0.42,
+  height = 1.0,
+  thickness = 0.14
+): THREE.BufferGeometry {
+  const bevel = 0.016;
+  const innerW = Math.max(0.05, width - bevel * 2);
+  const innerH = Math.max(0.05, height - bevel * 2);
+  const innerD = Math.max(0.02, thickness - bevel * 2);
+  const hw = innerW * 0.5;
+  const hh = innerH * 0.5;
+  const r = Math.min(0.014, hw * 0.25, hh * 0.25);
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hh);
+  shape.lineTo(hw - r, -hh);
+  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+  shape.lineTo(hw, hh - r);
+  shape.quadraticCurveTo(hw, hh, hw - r, hh);
+  shape.lineTo(-hw + r, hh);
+  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  shape.lineTo(-hw, -hh + r);
+  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: innerD,
+    bevelEnabled: true,
+    bevelSize: bevel,
+    bevelThickness: bevel,
+    bevelSegments: 2,
+    curveSegments: 2,
+  });
+
+  geo.computeBoundingBox();
+  if (geo.boundingBox) {
+    const cx = (geo.boundingBox.min.x + geo.boundingBox.max.x) * 0.5;
+    const cz = (geo.boundingBox.min.z + geo.boundingBox.max.z) * 0.5;
+    geo.translate(-cx, -geo.boundingBox.min.y, -cz);
+  }
+  return geo;
+}
+
+function createWoodGrainBumpTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  let seed = 4242;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Subtle vertical beechwood grain streaks
+  for (let i = 0; i < 140; i++) {
+    const x = rand() * size;
+    const shade = Math.floor(110 + rand() * 38);
+    ctx.strokeStyle = `rgba(${shade}, ${shade}, ${shade}, ${0.18 + rand() * 0.22})`;
+    ctx.lineWidth = 0.8 + rand() * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(
+      x + (rand() - 0.5) * 4,
+      size * 0.33,
+      x + (rand() - 0.5) * 4,
+      size * 0.66,
+      x + (rand() - 0.5) * 2,
+      size
+    );
+    ctx.stroke();
+  }
+
+  // Fine short wood pores
+  for (let i = 0; i < 180; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const len = 4 + rand() * 14;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(95,95,95,0.22)' : 'rgba(155,155,155,0.18)';
+    ctx.fillRect(px, py, 1, len);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.5, 1.5);
+  return tex;
+}
+
 interface GimmickVisuals {
   group: THREE.Group;
   ballMeshes: THREE.Group[];
@@ -40,7 +133,8 @@ function disposeGimmickVisuals(
 
 function buildGimmickVisuals(
   scene: THREE.Scene,
-  engine: SimulationEngine
+  engine: SimulationEngine,
+  woodBumpMap: THREE.Texture
 ): GimmickVisuals {
   const solver = engine.getGimmickSolver();
   const group = new THREE.Group();
@@ -136,6 +230,8 @@ function buildGimmickVisuals(
       color: 0xffffff,
       roughness: 0.56,
       metalness: 0.04,
+      bumpMap: woodBumpMap,
+      bumpScale: 0.008,
     });
     disposables.push(blockGeo, blockMat);
 
@@ -238,13 +334,15 @@ export function DominoCanvas() {
     controls.maxDistance = 380;
     controls.enabled = initialStore.cameraMode === 'orbit';
 
-    // 2. Shared Domino Geometry & Material (bottom-center pivot at (0,0,0))
-    const dominoGeo = new THREE.BoxGeometry(0.42, 1.0, 0.14);
-    dominoGeo.translate(0, 0.5, 0);
+    // 2. Shared Beveled Domino Geometry & Tactile Wood Material (bottom-center pivot at (0,0,0))
+    const woodBumpMap = createWoodGrainBumpTexture();
+    const dominoGeo = createBeveledDominoGeometry(0.42, 1.0, 0.14);
     const dominoMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.58,
+      roughness: 0.56,
       metalness: 0.03,
+      bumpMap: woodBumpMap,
+      bumpScale: 0.008,
     });
 
     // 3. Beacon Rings (Domino #0 warm brass ring + Stalled pulsing red/amber ring)
@@ -429,7 +527,7 @@ export function DominoCanvas() {
       disposeGimmickVisuals(scene, gimmickVisuals);
       engine = new SimulationEngine(course, handleBroadcastEvent);
       engine.setShowMode(useBroadcastStore.getState().showMode);
-      gimmickVisuals = buildGimmickVisuals(scene, engine);
+      gimmickVisuals = buildGimmickVisuals(scene, engine, woodBumpMap);
       towerVisualsDirty = true;
       wasTowerMotionActive = false;
 
@@ -889,6 +987,7 @@ export function DominoCanvas() {
       }
       dominoGeo.dispose();
       dominoMat.dispose();
+      woodBumpMap.dispose();
 
       scene.remove(startBeacon, stallBeacon);
       startRingGeo.dispose();

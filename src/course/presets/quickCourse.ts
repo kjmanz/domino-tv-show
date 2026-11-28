@@ -55,7 +55,7 @@ export function buildQuickCourse(): CourseDefinition {
   let yaw = hero.endYaw;
   let tailId = hero.lastId;
 
-  for (let p = 0; p < 12; p++) {
+  for (let p = 0; p < 11; p++) {
     const sign = p % 2 === 0 ? 1 : -1;
     const cStart = paletteColor(ZONE1_PALETTE, p);
     const cEnd = paletteColor(ZONE1_PALETTE, p + 1);
@@ -65,7 +65,7 @@ export function buildQuickCourse(): CourseDefinition {
     const leg = b.addStraight(
       t.endPos,
       t.endYaw,
-      p === 11 ? 14 : 20,
+      20,
       (i, n) => studioGradientColor(i / n, [cEnd, paletteColor(ZONE1_PALETTE, p + 2)]),
       t.lastId,
       { includeStart: false },
@@ -75,13 +75,16 @@ export function buildQuickCourse(): CourseDefinition {
     tailId = leg.lastId;
   }
 
+  const z1TurnOut = b.addArc(pos, yaw, 1.8, -Math.PI / 2, (i, n) =>
+    studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
+  tailId);
   const z1Exit = b.addConnectorCurve(
-    pos,
-    yaw,
+    z1TurnOut.endPos,
+    z1TurnOut.endYaw,
     [-12 - DOMINO_STEP, 0, -22],
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
-    tailId,
+    z1TurnOut.lastId,
   );
   tailId = z1Exit.lastId;
   b.endZone();
@@ -136,7 +139,7 @@ export function buildQuickCourse(): CourseDefinition {
     heart.lastId,
   );
 
-  const z2Turn = b.addArc(wave.endPos, wave.endYaw, 5.0, -Math.PI, (i, n) =>
+  const z2Turn = b.addArc(wave.endPos, wave.endYaw, 7.0, -Math.PI, (i, n) =>
     studioGradientColor(i / n, [0xc28672, 0xf3eee6]),
   wave.lastId);
 
@@ -146,7 +149,7 @@ export function buildQuickCourse(): CourseDefinition {
     z2Turn.endYaw,
     28,
     4,
-    (u, lane) => (1 - Math.abs(2 * u - 1)) * [-4.8, -2.0, 2.0, 4.8][lane],
+    (u, lane) => (1 - Math.abs(2 * u - 1)) * [-4.5, -1.8, 1.8, 4.5][lane],
     (lane) => diamondPalette[lane],
     z2Turn.lastId,
   );
@@ -156,19 +159,35 @@ export function buildQuickCourse(): CourseDefinition {
   const z2TurnOut = b.addArc(diamond.endPos, diamond.endYaw, 3.5, Math.PI / 2, (i, n) =>
     studioGradientColor(i / n, [0x64748b, 0xf4efe6]),
   diamond.lastId);
-  const z2Exit = b.addConnectorCurve(
+  const z2SouthClear = b.addStraight(
     z2TurnOut.endPos,
     z2TurnOut.endYaw,
-    [34, 0, -6],
+    5.0,
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
+    z2TurnOut.lastId,
+    { includeStart: false },
+  );
+  const z2TurnEast = b.addArc(
+    z2SouthClear.endPos,
+    z2SouthClear.endYaw,
+    2.5,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
+    z2SouthClear.lastId,
+  );
+  const z2Exit = b.addConnectorCurve(
+    z2TurnEast.endPos,
+    z2TurnEast.endYaw,
+    [36, 0, 6],
     0,
     (i, n) => studioGradientColor(i / n, ZONE3_PALETTE),
-    z2TurnOut.lastId,
+    z2TurnEast.lastId,
   );
   tailId = z2Exit.lastId;
   b.endZone();
 
   // =========================================================================
-  // ZONE 3: 3D Staircase & Sky Bridge (x = +28..+34, z: -6..+24)
+  // ZONE 3: 3D Staircase & Sky Bridge (x = +31..+36, z: +6..+40)
   // =========================================================================
   b.beginZone(
     'zone-3',
@@ -180,8 +199,8 @@ export function buildQuickCourse(): CourseDefinition {
   b.addCameraCue({
     triggerDominoId: tailId,
     mode: 'fixed',
-    position: [22, 5.0, 6],
-    lookAt: [34, 1.8, 8],
+    position: [24, 5.5, 18],
+    lookAt: [36, 1.8, 20],
     transitionSeconds: 1.1,
   });
   b.addCommentaryCue({
@@ -222,7 +241,7 @@ export function buildQuickCourse(): CourseDefinition {
   const z3ToZ4 = b.addConnectorCurve(
     z3Return.endPos,
     z3Return.endYaw,
-    [18, 0, -2],
+    [22, 0, 8],
     0,
     (i, n) => studioGradientColor(i / n, ZONE4_PALETTE),
     z3Return.lastId,
@@ -231,7 +250,7 @@ export function buildQuickCourse(): CourseDefinition {
   b.endZone();
 
   // =========================================================================
-  // ZONE 4: Rube Goldberg Ball Run & Seesaw (x = +18, z: -2..+24)
+  // ZONE 4: Rube Goldberg Ball Run & Seesaw (x = +18..+22, z: +8..+36)
   // =========================================================================
   b.beginZone(
     'zone-4',
@@ -243,8 +262,8 @@ export function buildQuickCourse(): CourseDefinition {
   b.addCameraCue({
     triggerDominoId: tailId,
     mode: 'fixed',
-    position: [11, 4.2, 7],
-    lookAt: [18, 0.8, 7],
+    position: [15, 4.5, 17],
+    lookAt: [22, 0.8, 17],
     transitionSeconds: 1.0,
   });
   b.addCommentaryCue({
@@ -267,7 +286,7 @@ export function buildQuickCourse(): CourseDefinition {
     (i, n) => studioGradientColor(i / Math.max(1, n), [0xe3d6c0, 0x5e768e]),
   );
 
-  const z4Turn = b.addArc(seesaw.endPos, seesaw.endYaw, 1.5, -Math.PI, (i, n) =>
+  const z4Turn = b.addArc(seesaw.endPos, seesaw.endYaw, 1.8, -Math.PI, (i, n) =>
     studioGradientColor(i / n, ZONE4_PALETTE),
   seesaw.lastId);
   const z4Leg = b.addStraight(
@@ -282,7 +301,7 @@ export function buildQuickCourse(): CourseDefinition {
   const z4ToZ5 = b.addConnectorCurve(
     z4Leg.endPos,
     z4Leg.endYaw,
-    [10.5, 0, 10 + DOMINO_STEP],
+    [13.5, 0, 16 + DOMINO_STEP],
     Math.PI,
     (i, n) => studioGradientColor(i / n, [0x46505e, 0xf4efe6]),
     z4Leg.lastId,
@@ -291,7 +310,7 @@ export function buildQuickCourse(): CourseDefinition {
   b.endZone();
 
   // =========================================================================
-  // ZONE 5: Compact Spiral & Tower Collapse (center: [0, 0, 10])
+  // ZONE 5: Compact Spiral & Tower Collapse (center: [+4, 0, 16])
   // =========================================================================
   b.beginZone(
     'zone-5',
@@ -300,11 +319,11 @@ export function buildQuickCourse(): CourseDefinition {
     '7重渦巻きからの豪快なタワー崩壊',
   );
 
-  const spiralCenter: Vec3 = [0, 0, 10];
+  const spiralCenter: Vec3 = [4, 0, 16];
   b.addCameraCue({
     triggerDominoId: tailId,
     mode: 'overhead',
-    position: [0, 18, 22],
+    position: [4, 18, 28],
     lookAt: spiralCenter,
     transitionSeconds: 1.3,
   });
@@ -312,7 +331,7 @@ export function buildQuickCourse(): CourseDefinition {
   const spiral = b.addSpiralAndTower(
     spiralCenter,
     {
-      outerRadius: 10.5,
+      outerRadius: 9.5,
       innerRadius: 2.5,
       turns: 7,
       startAngle: 0,
@@ -331,8 +350,8 @@ export function buildQuickCourse(): CourseDefinition {
   b.addCameraCue({
     triggerDominoId: slowTriggerId,
     mode: 'dramatic_slow',
-    position: [-7, 4.0, 18],
-    lookAt: [0, 1.5, 10],
+    position: [-3, 4.0, 24],
+    lookAt: [4, 1.5, 16],
     transitionSeconds: 0.6,
     slowMotionScale: 0.3,
     slowMotionDurationSec: 3.2,
@@ -344,15 +363,31 @@ export function buildQuickCourse(): CourseDefinition {
     durationMs: 3600,
   });
 
-  const muralCenter: Vec3 = [-22, 0, 10];
+  const muralCenter: Vec3 = [-30, 0, 16];
   const muralLead = getMuralEntryLead(muralCenter, MINI_FUJI_MURAL, 15);
-  const z5ToZ6 = b.addConnectorCurve(
+  const z5TurnSouth = b.addArc(
     spiral.endPos,
     spiral.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
+    spiral.lastId,
+  );
+  const z5SouthLeg = b.addStraight(
+    z5TurnSouth.endPos,
+    z5TurnSouth.endYaw,
+    6.5,
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
+    z5TurnSouth.lastId,
+    { includeStart: false },
+  );
+  const z5ToZ6 = b.addConnectorCurve(
+    z5SouthLeg.endPos,
+    z5SouthLeg.endYaw,
     muralLead.pos,
     muralLead.yaw,
     (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
-    spiral.lastId,
+    z5SouthLeg.lastId,
   );
   tailId = z5ToZ6.lastId;
   b.endZone();
@@ -376,7 +411,7 @@ export function buildQuickCourse(): CourseDefinition {
   b.addCameraCue({
     triggerDominoId: mural.firstId,
     mode: 'overhead',
-    position: [-22, 20, 24],
+    position: [-30, 20, 28],
     lookAt: muralCenter,
     transitionSeconds: 1.5,
   });

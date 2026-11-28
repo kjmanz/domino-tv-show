@@ -400,8 +400,10 @@ export class CourseBuilder {
 
   /**
    * Zone 2: Multi-lane synchronized branch & merge section.
-   * All lanes split cleanly from `prevId`, follow `laneOffsetFn(u, laneIdx)`,
-   * and converge onto a single merge domino at `startPos + forward * length`.
+   * Uses a physically authentic recursive binary Y-split tree (1 -> 2 -> 4 -> ...)
+   * with >= 0.58m lateral separation at every split/merge tip so dominoes never
+   * overlap or cross ambiguously, followed by sorted parallel lanes and a
+   * mirrored binary Y-merge tree into a single merge domino.
    */
   addMultiLaneSection(
     startPos: Vec3,
@@ -413,66 +415,249 @@ export class CourseBuilder {
     prevId: number,
     step = DOMINO_STEP,
   ): PathResult {
+    if (laneCount <= 1) {
+      return this.addStraight(startPos, yaw, length, (i, n) => colorFn(0, i, n), prevId, {
+        step,
+        includeStart: false,
+      });
+    }
+
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const lx = Math.cos(yaw);
     const lz = -Math.sin(yaw);
+    const toWorld = (s: number, off: number): Vec3 => [
+      startPos[0] + fx * s + lx * off,
+      startPos[1],
+      startPos[2] + fz * s + lz * off,
+    ];
 
-    const branchEnds: number[] = [];
     const allIds: number[] = [];
-    const fineCount = Math.max(40, Math.ceil((length * 3) / step));
 
-    for (let lane = 0; lane < laneCount; lane++) {
-      const raw: Vec3[] = [];
-      for (let i = 0; i <= fineCount; i++) {
-        const u = i / fineCount;
-        // Taper neatly at both ends so lanes fan out cleanly from prevId and merge into mergeId
-        const taper = Math.sin(Math.PI * u);
-        const offset = laneOffsetFn(u, lane) * Math.min(1, taper * 4.5);
-        const dist = u * length;
-        raw.push([
-          startPos[0] + fx * dist + lx * offset,
-          startPos[1],
-          startPos[2] + fz * dist + lz * offset,
-        ]);
-      }
+    // Order lane indices monotonically by their midpoint lateral offset so adjacent
+    // lanes maintain consistent left-to-right ordering without crossing.
+    const sortedOrder = Array.from({ length: laneCount }, (_, i) => i).sort(
+      (a, b) => laneOffsetFn(0.5, a) - laneOffsetFn(0.5, b),
+    );
 
-      const sampled = resamplePolyline(raw, step);
-      // Exclude u=0 (prevId) and u=1 (mergeId) so the branches sit cleanly in between
-      const laneIds: number[] = [];
-      for (let i = 1; i < sampled.length - 1; i++) {
-        const curr = sampled[i];
-        const next = sampled[i + 1];
-        const dyaw = computeYaw(next[0] - curr[0], next[2] - curr[2]);
-        const id = this.addDomino(curr, dyaw, colorFn(lane, i, sampled.length));
-        if (laneIds.length === 0) {
-          this.link(prevId, id);
-        } else {
-          this.link(laneIds[laneIds.length - 1], id);
+    const depth = Math.ceil(Math.log2(laneCount));
+    const levelLen = Math.max(1.6, Math.min(2.3, (length * 0.58) / (2 * depth)));
+    const splitLen = depth * levelLen;
+    const mergeLen = depth * levelLen;
+    const bodyLen = Math.max(step * 4, length - splitLen - mergeLen);
+
+    const minGap = 0.64;
+    const enforceSpacing = (offsets: number[]): number[] => {
+      const n = offsets.length;
+      if (n <= 1) return [...offsets];
+      const mean = offsets.reduce((a, b) => a + b, 0) / n;
+      const out = [...offsets];
+      for (let i = 1; i < n; i++) {
+        if (out[i] - out[i - 1] < minGap) {
+          out[i] = out[i - 1] + minGap;
         }
-        laneIds.push(id);
+      }
+      const newMean = out.reduce((a, b) => a + b, 0) / n;
+      const shift = mean - newMean;
+      for (let i = 0; i < n; i++) out[i] += shift;
+      return out;
+    };
+
+    const rawStartOffsets = sortedOrder.map((origIdx) => laneOffsetFn(0.06, origIdx));
+    const rawEndOffsets = sortedOrder.map((origIdx) => laneOffsetFn(0.94, origIdx));
+    const startOffsets = enforceSpacing(rawStartOffsets);
+    const endOffsets = enforceSpacing(rawEndOffsets);
+
+    const buildSmoothCurve = (
+      fromId: number,
+      s0: number,
+      o0: number,
+      s1: number,
+      o1: number,
+      laneForColor: number,
+      includeTip: boolean,
+      skipTip: boolean,
+    ): number => {
+      const fine = Math.max(12, Math.ceil(((s1 - s0) * 3) / step));
+      const raw: Vec3[] = [];
+      for (let i = 0; i <= fine; i++) {
+        const t = i / fine;
+        const smooth = t * t * (3 - 2 * t);
+        raw.push(toWorld(s0 + (s1 - s0) * t, o0 + (o1 - o0) * smooth));
+      }
+      const sampled = resamplePolyline(raw, step);
+      let last = fromId;
+      const startI = skipTip ? 1 : 0;
+      const endI = includeTip ? sampled.length : sampled.length - 1;
+      for (let i = startI; i < endI; i++) {
+        const curr = sampled[i];
+        const next = i < sampled.length - 1 ? sampled[i + 1] : toWorld(s1 + step, o1);
+        const dyaw = computeYaw(next[0] - curr[0], next[2] - curr[2]);
+        const id = this.addDomino(curr, dyaw, colorFn(laneForColor, i, sampled.length));
+        this.link(last, id);
+        last = id;
         allIds.push(id);
       }
+      return last;
+    };
 
-      if (laneIds.length > 0) {
-        branchEnds.push(laneIds[laneIds.length - 1]);
+    // 1. Recursive Binary Y-Split Tree (1 -> 2 -> 4 -> ... -> laneCount)
+    const leafStarts: Array<{ lastId: number; s: number; offset: number; sortedPos: number }> = [];
+    const buildSplitTree = (
+      parentId: number,
+      s0: number,
+      o0: number,
+      group: number[],
+    ): void => {
+      if (group.length === 1) {
+        leafStarts.push({ lastId: parentId, s: s0, offset: o0, sortedPos: group[0] });
+        return;
+      }
+      const mid = Math.ceil(group.length / 2);
+      const leftGrp = group.slice(0, mid);
+      const rightGrp = group.slice(mid);
+
+      const leftTarget = leftGrp.reduce((acc, idx) => acc + startOffsets[idx], 0) / leftGrp.length;
+      const rightTarget = rightGrp.reduce((acc, idx) => acc + startOffsets[idx], 0) / rightGrp.length;
+      const clampedLeft = Math.min(leftTarget, o0 - 0.34);
+      const clampedRight = Math.max(rightTarget, o0 + 0.34);
+
+      const tipS = s0 + 0.5;
+      const leftTipOff = o0 - 0.29;
+      const rightTipOff = o0 + 0.29;
+      const sNext = Math.min(splitLen, s0 + levelLen);
+
+      const leftColorLane = sortedOrder[leftGrp[0]];
+      const rightColorLane = sortedOrder[rightGrp[0]];
+
+      const leftEnd = buildSmoothCurve(
+        parentId,
+        tipS,
+        leftTipOff,
+        sNext,
+        clampedLeft,
+        leftColorLane,
+        true,
+        false,
+      );
+      const rightEnd = buildSmoothCurve(
+        parentId,
+        tipS,
+        rightTipOff,
+        sNext,
+        clampedRight,
+        rightColorLane,
+        true,
+        false,
+      );
+
+      buildSplitTree(leftEnd, sNext, clampedLeft, leftGrp);
+      buildSplitTree(rightEnd, sNext, clampedRight, rightGrp);
+    };
+
+    const allSortedIndices = Array.from({ length: laneCount }, (_, i) => i);
+    buildSplitTree(prevId, 0, 0, allSortedIndices);
+
+    // 2. Parallel synchronized body across [splitLen .. splitLen + bodyLen]
+    const bodySamples = Math.max(16, Math.ceil((bodyLen * 3) / step));
+    const bodyCurves: Vec3[][] = Array.from({ length: laneCount }, () => []);
+    for (let i = 0; i <= bodySamples; i++) {
+      const u = i / bodySamples;
+      const rawAtU = sortedOrder.map((origIdx) => laneOffsetFn(0.06 + u * 0.88, origIdx));
+      const spaced = enforceSpacing(rawAtU);
+      const s = splitLen + u * bodyLen;
+      for (let k = 0; k < laneCount; k++) {
+        bodyCurves[k].push(toWorld(s, spaced[k]));
       }
     }
 
-    const mergePos: Vec3 = [
-      startPos[0] + fx * length,
-      startPos[1],
-      startPos[2] + fz * length,
-    ];
-    const mergeId = this.addDomino(mergePos, yaw, colorFn(0, 0, 1));
-    for (const tailId of branchEnds) {
-      this.link(tailId, mergeId);
+    const bodyEnds: number[] = new Array<number>(laneCount);
+    for (const leaf of leafStarts) {
+      const k = leaf.sortedPos;
+      const origLane = sortedOrder[k];
+      const sampled = resamplePolyline(bodyCurves[k], step);
+      let last = leaf.lastId;
+      for (let i = 1; i < sampled.length; i++) {
+        const curr = sampled[i];
+        const next = i < sampled.length - 1 ? sampled[i + 1] : toWorld(splitLen + bodyLen + step, endOffsets[k]);
+        const dyaw = computeYaw(next[0] - curr[0], next[2] - curr[2]);
+        const id = this.addDomino(curr, dyaw, colorFn(origLane, i, sampled.length));
+        this.link(last, id);
+        last = id;
+        allIds.push(id);
+      }
+      bodyEnds[k] = last;
     }
-    allIds.push(mergeId);
+
+    // 3. Mirrored Recursive Binary Y-Merge Tree (laneCount -> ... -> 2 -> 1)
+    const bodyEndS = splitLen + bodyLen;
+    const buildMergeTree = (
+      sTarget: number,
+      targetOff: number,
+      group: number[],
+    ): { nodeId: number; s: number; offset: number } => {
+      if (group.length === 1) {
+        const k = group[0];
+        return { nodeId: bodyEnds[k], s: bodyEndS, offset: endOffsets[k] };
+      }
+      const mid = Math.ceil(group.length / 2);
+      const leftGrp = group.slice(0, mid);
+      const rightGrp = group.slice(mid);
+
+      const leftTarget = Math.min(
+        targetOff - 0.34,
+        leftGrp.reduce((acc, idx) => acc + endOffsets[idx], 0) / leftGrp.length,
+      );
+      const rightTarget = Math.max(
+        targetOff + 0.34,
+        rightGrp.reduce((acc, idx) => acc + endOffsets[idx], 0) / rightGrp.length,
+      );
+      const childS = Math.max(bodyEndS, sTarget - levelLen);
+
+      const leftBranch = buildMergeTree(childS, leftTarget, leftGrp);
+      const rightBranch = buildMergeTree(childS, rightTarget, rightGrp);
+
+      const tipS = sTarget - 0.5;
+      const leftTipOff = targetOff - 0.29;
+      const rightTipOff = targetOff + 0.29;
+
+      const leftTipId = buildSmoothCurve(
+        leftBranch.nodeId,
+        leftBranch.s,
+        leftBranch.offset,
+        tipS,
+        leftTipOff,
+        sortedOrder[leftGrp[0]],
+        true,
+        true,
+      );
+      const rightTipId = buildSmoothCurve(
+        rightBranch.nodeId,
+        rightBranch.s,
+        rightBranch.offset,
+        tipS,
+        rightTipOff,
+        sortedOrder[rightGrp[0]],
+        true,
+        true,
+      );
+
+      const mergePos = toWorld(sTarget, targetOff);
+      const mergeNodeId = this.addDomino(mergePos, yaw, colorFn(sortedOrder[group[0]], 0, 1));
+      this.link(leftTipId, mergeNodeId);
+      this.link(rightTipId, mergeNodeId);
+      allIds.push(mergeNodeId);
+
+      return { nodeId: mergeNodeId, s: sTarget, offset: targetOff };
+    };
+
+    const totalEndS = bodyEndS + mergeLen;
+    const rootMerge = buildMergeTree(totalEndS, 0, allSortedIndices);
+    const mergePos = toWorld(totalEndS, 0);
 
     return {
       firstId: allIds[0],
-      lastId: mergeId,
+      lastId: rootMerge.nodeId,
       endPos: mergePos,
       endYaw: yaw,
       ids: allIds,
@@ -901,9 +1086,12 @@ export class CourseBuilder {
 
     const triggerId = lastId;
 
-    // Exit domino just outside the -X edge of the podium, hit by collapsing tower blocks
+    // Elevated exit domino at y=1.65m above the spiral rings, crossing cleanly on a timber overpass bridge
     const exitYaw = -Math.PI / 2; // -X
-    const targetPos: Vec3 = [center[0] - podiumSize / 2 - 0.55, 0, center[2]];
+    const exitHeight = 1.65;
+    const deckThickness = 0.26;
+    const targetX = center[0] - podiumSize / 2 - 0.35; // -2.25m, inside innerRadius >= 2.5m
+    const targetPos: Vec3 = [targetX, exitHeight, center[2]];
     const targetId = this.addDomino(targetPos, exitYaw, 0xd4a44c, { isSpecial: true });
     ids.push(targetId);
 
@@ -917,12 +1105,63 @@ export class CourseBuilder {
       towerLayers,
     });
 
-    // Short exit bridge run out of Zone 5 toward -X
+    const bridgeEndX = center[0] - outerRadius - 1.6;
+    const bridgeLen = targetX - bridgeEndX;
+    this.props.push({
+      id: this.nextPropId('spiral-bridge'),
+      type: 'bridge_deck',
+      position: [(targetX + bridgeEndX) / 2, exitHeight - deckThickness / 2, center[2]],
+      size: [bridgeLen, deckThickness, 1.5],
+      color: 0xdcc5a0,
+    });
+
+    // Support pillars placed safely outside the spiral rings (one at podium rim, one outside outerRadius)
+    const pillarHeight = exitHeight - deckThickness;
+    for (const px of [center[0] - podiumSize / 2 - 0.15, bridgeEndX + 0.3]) {
+      this.props.push({
+        id: this.nextPropId('spiral-pillar'),
+        type: 'pillar',
+        position: [px, pillarHeight / 2, center[2]],
+        size: [0.46, pillarHeight, 0.46],
+        color: 0x64748b,
+      });
+    }
+
     let tail = targetId;
-    let tailX = targetPos[0];
-    for (let i = 1; i <= 6; i++) {
-      tailX -= DOMINO_STEP;
-      const id = this.addDomino([tailX, 0, center[2]], exitYaw, i % 2 === 0 ? 0xf4efe6 : 0xe5d9c5);
+    const bridgeSteps = Math.max(4, Math.floor(bridgeLen / DOMINO_STEP));
+    for (let i = 1; i <= bridgeSteps; i++) {
+      const bx = targetX - (bridgeLen * i) / bridgeSteps;
+      const id = this.addDomino([bx, exitHeight, center[2]], exitYaw, i % 2 === 0 ? 0xf4efe6 : 0xe5d9c5);
+      this.link(tail, id);
+      tail = id;
+      ids.push(id);
+    }
+
+    // Smooth descending ramp back to y=0 outside the spiral
+    const rampHorizLen = 7.2;
+    const rampEndX = bridgeEndX - rampHorizLen;
+    const rampThickness = 0.24;
+    const slopeLen = Math.hypot(rampHorizLen, exitHeight);
+    const rz = Math.atan2(exitHeight, rampHorizLen); // positive Z-rotation tilts -X downward
+    this.props.push({
+      id: this.nextPropId('spiral-ramp'),
+      type: 'ramp',
+      position: [
+        (bridgeEndX + rampEndX) / 2 + (rampThickness / 2) * Math.sin(rz),
+        exitHeight / 2 - (rampThickness / 2) * Math.cos(rz),
+        center[2],
+      ],
+      size: [slopeLen, rampThickness, 1.5],
+      rotation: [0, 0, rz],
+      color: 0xc5a276,
+    });
+
+    const rampSteps = Math.max(4, Math.floor(slopeLen / DOMINO_STEP));
+    for (let i = 1; i <= rampSteps; i++) {
+      const u = i / rampSteps;
+      const rxPos = bridgeEndX - rampHorizLen * u;
+      const ryPos = exitHeight * (1 - u);
+      const id = this.addDomino([rxPos, ryPos, center[2]], exitYaw, i % 2 === 0 ? 0xe5d9c5 : 0x5c728a);
       this.link(tail, id);
       tail = id;
       ids.push(id);
@@ -931,7 +1170,7 @@ export class CourseBuilder {
     return {
       firstId: ids[0],
       lastId: tail,
-      endPos: [tailX, 0, center[2]],
+      endPos: [rampEndX, 0, center[2]],
       endYaw: exitYaw,
       ids,
     };
@@ -941,7 +1180,8 @@ export class CourseBuilder {
    * Zone 6: 2D Pixel-Art Mural Wall.
    * Row 0 is placed toward -Z (top of image), Row (rows-1) toward +Z (bottom).
    * Col 0 is toward -X (left), Col (cols-1) toward +X (right).
-   * Dominoes face -Z (yaw = Math.PI) so the wave sweeps upward from bottom row to top row.
+   * Uses a physically authentic diagonal V-Feeder Bar behind row (rows-1)
+   * fanning outward left and right, firing strictly forward along each column.
    */
   addMural(
     center: Vec3,
@@ -964,19 +1204,19 @@ export class CourseBuilder {
     const rows = matrix.length;
     const cols = matrix[0].length;
     const colStep = 0.5;
-    const rowStep = 0.54;
+    const rowStep = 0.52;
     const entryCol = Math.max(0, Math.min(cols - 1, options?.entryCol ?? Math.floor(cols / 2)));
     const yaw = Math.PI; // -Z forward (bottom -> top)
 
     const width = cols * colStep;
     const depth = rows * rowStep;
-    const frameW = width + 1.4;
-    const frameD = depth + 1.4;
+    const frameW = width + 1.6;
+    const frameD = depth + 3.0;
 
     this.props.push({
       id: this.nextPropId('mural-frame'),
       type: 'mural_frame',
-      position: [center[0], 0.03, center[2]],
+      position: [center[0], 0.03, center[2] + 0.65],
       size: [frameW, 0.06, frameD],
       color: options?.frameColor ?? 0x28313e,
     });
@@ -987,19 +1227,44 @@ export class CourseBuilder {
     const entryRowZ = center[2] + (rows - 1 - (rows - 1) / 2) * rowStep;
     const entryColX = center[0] + (entryCol - (cols - 1) / 2) * colStep;
     const entryPos: Vec3 = [entryColX, 0, entryRowZ];
+    const feederZ = entryRowZ + 0.58;
 
     let lead1: number | undefined;
     let lead2: number | undefined;
     if (options?.linkEntryFromPrev !== false) {
-      // Create lead-in dominoes BEFORE grid cells so zone.startDominoId is the mural entry,
-      // ensuring jumpToZone() to a mural zone sweeps the entire artwork.
-      const lead1Pos: Vec3 = [entryPos[0], 0, entryPos[2] + rowStep * 2];
-      const lead2Pos: Vec3 = [entryPos[0], 0, entryPos[2] + rowStep];
+      // Create lead-in dominoes BEFORE grid cells so zone.startDominoId is the mural entry
+      const lead1Pos: Vec3 = [entryColX, 0, feederZ + 1.06];
+      const lead2Pos: Vec3 = [entryColX, 0, feederZ + 0.54];
       lead1 = this.addDomino(lead1Pos, yaw, 0xd4a44c, { isSpecial: true });
       lead2 = this.addDomino(lead2Pos, yaw, 0xe5d9c5);
       this.link(prevId, lead1);
       this.link(lead1, lead2);
       allIds.push(lead1, lead2);
+    }
+
+    // Build diagonal V-Feeder Bar along feederZ (left branch -X, right branch +X)
+    const leftFeederIds: number[] = [];
+    const leftYaw = -Math.PI * 0.62;
+    let prevLeft = lead2 ?? prevId;
+    for (let c = entryCol; c >= 0; c--) {
+      const fx = entryColX - 0.29 - (entryCol - c) * colStep;
+      const fid = this.addDomino([fx, 0, feederZ], leftYaw, c === entryCol ? 0xd4a44c : 0xe5d9c5);
+      this.link(prevLeft, fid);
+      prevLeft = fid;
+      leftFeederIds.push(fid);
+      allIds.push(fid);
+    }
+
+    const rightFeederIds: number[] = [];
+    const rightYaw = Math.PI * 0.62;
+    let prevRight = lead2 ?? prevId;
+    for (let c = entryCol + 1; c < cols; c++) {
+      const fx = entryColX + 0.29 + (c - (entryCol + 1)) * colStep;
+      const fid = this.addDomino([fx, 0, feederZ], rightYaw, c === entryCol + 1 ? 0xd4a44c : 0xe5d9c5);
+      this.link(prevRight, fid);
+      prevRight = fid;
+      rightFeederIds.push(fid);
+      allIds.push(fid);
     }
 
     for (let r = 0; r < rows; r++) {
@@ -1012,35 +1277,21 @@ export class CourseBuilder {
       }
     }
 
-    // Build strict DAG wave propagation from (rows - 1, entryCol) upward & outward
-    for (let r = rows - 1; r >= 0; r--) {
-      for (let c = 0; c < cols; c++) {
-        const currId = gridIds[r][c];
-        if (r === rows - 1) {
-          if (c <= entryCol && c > 0) {
-            this.link(currId, gridIds[r][c - 1]);
-          }
-          if (c >= entryCol && c < cols - 1) {
-            this.link(currId, gridIds[r][c + 1]);
-          }
-        }
-        if (r > 0) {
-          this.link(currId, gridIds[r - 1][c]);
-          if (c <= entryCol && c > 0) {
-            this.link(currId, gridIds[r - 1][c - 1]);
-          }
-          if (c >= entryCol && c < cols - 1) {
-            this.link(currId, gridIds[r - 1][c + 1]);
-          }
-        }
-      }
+    // Link V-Feeder Bar diagonally into bottom mural row (rows - 1)
+    for (let k = 0; k < leftFeederIds.length; k++) {
+      const colIdx = entryCol - k;
+      this.link(leftFeederIds[k], gridIds[rows - 1][colIdx]);
+    }
+    for (let k = 0; k < rightFeederIds.length; k++) {
+      const colIdx = entryCol + 1 + k;
+      this.link(rightFeederIds[k], gridIds[rows - 1][colIdx]);
     }
 
-    const entryId = gridIds[rows - 1][entryCol];
-    if (lead2 !== undefined) {
-      this.link(lead2, entryId);
-    } else {
-      this.link(prevId, entryId);
+    // Inside the mural grid, link strictly forward along each column
+    for (let r = rows - 1; r >= 1; r--) {
+      for (let c = 0; c < cols; c++) {
+        this.link(gridIds[r][c], gridIds[r - 1][c]);
+      }
     }
 
     if (options?.confettiGimmickId) {
@@ -1059,15 +1310,15 @@ export class CourseBuilder {
     const topCenterPos = [...this.dominoes[topCenterId].position] as Vec3;
 
     return {
-      firstId: lead1 ?? entryId,
+      firstId: lead1 ?? leftFeederIds[0],
       topCenterId,
       entryPosition: entryPos,
       topCenterPos,
       bounds: {
         minX: center[0] - frameW / 2,
         maxX: center[0] + frameW / 2,
-        minZ: center[2] - frameD / 2,
-        maxZ: center[2] + frameD / 2,
+        minZ: center[2] + 0.65 - frameD / 2,
+        maxZ: center[2] + 0.65 + frameD / 2,
       },
       ids: allIds,
     };
@@ -1088,7 +1339,7 @@ export class CourseBuilder {
     step = DOMINO_STEP,
   ): PathResult {
     const dist = Math.hypot(endPos[0] - startPos[0], endPos[2] - startPos[2]);
-    const handle = Math.max(2.0, dist * tangentScale);
+    const handle = Math.min(dist * 0.44, Math.max(0.4, dist * tangentScale));
     const p0 = startPos;
     const p1: Vec3 = [
       startPos[0] + Math.sin(startYaw) * handle,
@@ -1164,12 +1415,12 @@ export function getMuralEntryLead(
   const rows = matrix.length;
   const cols = matrix[0].length;
   const colStep = 0.5;
-  const rowStep = 0.54;
+  const rowStep = 0.52;
   const col = Math.max(0, Math.min(cols - 1, entryCol ?? Math.floor(cols / 2)));
   const x = center[0] + (col - (cols - 1) / 2) * colStep;
   const entryZ = center[2] + (rows - 1 - (rows - 1) / 2) * rowStep;
   return {
-    pos: [x, 0, entryZ + rowStep * 3],
+    pos: [x, 0, entryZ + 0.58 + 1.58],
     yaw: Math.PI,
   };
 }

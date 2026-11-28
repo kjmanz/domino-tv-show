@@ -261,7 +261,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z1Leg2 = b.addStraight(
     z1Turn.endPos,
     z1Turn.endYaw,
-    24,
+    22,
     (i, n) => studioGradientColor(i / n, KYOTO_PALETTE),
     z1Turn.lastId,
     { includeStart: false },
@@ -270,8 +270,8 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     b,
     z1Leg2.endPos,
     z1Leg2.endYaw,
-    18,
-    24,
+    11,
+    22,
     0.78,
     -1,
     KYOTO_PALETTE,
@@ -297,8 +297,8 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z1ToZ2 = b.addConnectorCurve(
     z1Monument.endPos,
     z1Monument.endYaw,
-    [-46 - DOMINO_STEP, 0, -36],
-    Math.PI / 2,
+    [-46, 0, -36 + DOMINO_STEP],
+    Math.PI,
     (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
     z1Monument.lastId,
   );
@@ -314,24 +314,33 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     '4連参道が収束し、高さ12.5mの五重塔が下層から雪崩を打って崩れる！',
   );
 
-  const z2EntryId = b.addDomino([-46, 0, -36], Math.PI / 2, 0xd4a44c, { isSpecial: true });
+  const z2EntryId = b.addDomino([-46, 0, -36], Math.PI, 0xd4a44c, { isSpecial: true });
   b.link(z1ToZ2.lastId, z2EntryId);
 
-  // North courtyard serpentine (x: -44..-6, z: -68..-50, 10 passes)
-  const z2Lead = b.addConnectorCurve(
+  // North courtyard serpentine (x: -41..-5, z: -67..-53, 9 passes)
+  // Go straight north along x=-46 (3m west of return corridor at x=-43)
+  const z2LeadNorthRun = b.addStraight(
     [-46, 0, -36],
-    Math.PI / 2,
-    [-44, 0, -67],
-    Math.PI / 2,
+    Math.PI,
+    29,
     (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
     z2EntryId,
+    { includeStart: false },
+  );
+  const z2LeadTurnEast = b.addArc(
+    z2LeadNorthRun.endPos,
+    z2LeadNorthRun.endYaw,
+    2.0,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
+    z2LeadNorthRun.lastId,
   );
   const z2FirstLeg = b.addStraight(
-    z2Lead.endPos,
-    z2Lead.endYaw,
-    38,
+    z2LeadTurnEast.endPos,
+    z2LeadTurnEast.endYaw,
+    39,
     (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
-    z2Lead.lastId,
+    z2LeadTurnEast.lastId,
     { includeStart: false },
   );
   const z2Serp = addSerpentineBlock(
@@ -339,21 +348,37 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     z2FirstLeg.endPos,
     z2FirstLeg.endYaw,
     9,
-    38,
+    36,
     0.78,
     -1,
     PAGODA_PALETTE,
     z2FirstLeg.lastId,
   );
 
-  // Route around west edge x=-44 into Pagoda Monument at (-24, 0, -36) heading +X
-  const z2Wrap = b.addConnectorCurve(
+  // Turn south along x=-43 (3m east of z2LeadNorthRun at x=-46) down into Pagoda Monument at (-24, 0, -36)
+  const z2WrapTurnSouth = b.addArc(
     z2Serp.endPos,
     z2Serp.endYaw,
-    [-44, 0, -36],
+    2.0,
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
     z2Serp.lastId,
+  );
+  const z2WrapSouthRun = b.addStraight(
+    z2WrapTurnSouth.endPos,
+    z2WrapTurnSouth.endYaw,
+    12.5,
+    (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
+    z2WrapTurnSouth.lastId,
+    { includeStart: false },
+  );
+  const z2Wrap = b.addArc(
+    z2WrapSouthRun.endPos,
+    z2WrapSouthRun.endYaw,
+    2.46,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
+    z2WrapSouthRun.lastId,
   );
 
   const z2Monument = addMonumentCollapseSection(
@@ -375,14 +400,30 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
 
   b.addHappeningCandidate(z2Serp.ids[Math.floor(z2Serp.ids.length * 0.5)]);
 
-  // South courtyard 4-lane wave before exiting to Zone 3
-  const z2SouthLead = b.addConnectorCurve(
+  // South courtyard 4-lane wave at z=-12, approached cleanly from north corridor z=-22
+  const z2SouthReturn = b.addConnectorCurve(
     z2Monument.endPos,
     z2Monument.endYaw,
-    [-42, 0, -16],
-    Math.PI / 2,
+    [-45, 0, -22],
+    -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
     z2Monument.lastId,
+  );
+  const z2SouthDrop = b.addArc(
+    z2SouthReturn.endPos,
+    z2SouthReturn.endYaw,
+    2.5,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
+    z2SouthReturn.lastId,
+  );
+  const z2SouthLead = b.addConnectorCurve(
+    z2SouthDrop.endPos,
+    z2SouthDrop.endYaw,
+    [-42, 0, -12],
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
+    z2SouthDrop.lastId,
   );
   const z2Wave = b.addMultiLaneSection(
     z2SouthLead.endPos,
@@ -397,8 +438,8 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z2ToZ3 = b.addConnectorCurve(
     z2Wave.endPos,
     z2Wave.endYaw,
-    [2 - DOMINO_STEP, 0, -36],
-    Math.PI / 2,
+    [2, 0, -36 + DOMINO_STEP],
+    Math.PI,
     (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
     z2Wave.lastId,
   );
@@ -414,45 +455,69 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     '400枚の白鷺城大天守を直撃！石垣から白壁の天守が劇的に崩れ落ちる！',
   );
 
-  const z3EntryId = b.addDomino([2, 0, -36], Math.PI / 2, 0xd4a44c, { isSpecial: true });
+  const z3EntryId = b.addDomino([2, 0, -36], Math.PI, 0xd4a44c, { isSpecial: true });
   b.link(z2ToZ3.lastId, z3EntryId);
 
-  // North Himeji Serpentine (x: +4..+42, z: -68..-50, 11 passes)
-  const z3NorthLead = b.addConnectorCurve(
+  // North Himeji Serpentine (x: +7..+43, z: -67..-53, 9 passes), approached via x=+2 north (3m west of return at x=+5)
+  const z3NorthLeadRun = b.addStraight(
     [2, 0, -36],
-    Math.PI / 2,
-    [4, 0, -67],
-    Math.PI / 2,
+    Math.PI,
+    29,
     (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
     z3EntryId,
+    { includeStart: false },
+  );
+  const z3NorthTurnEast = b.addArc(
+    z3NorthLeadRun.endPos,
+    z3NorthLeadRun.endYaw,
+    2.0,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
+    z3NorthLeadRun.lastId,
   );
   const z3NorthLeg = b.addStraight(
-    z3NorthLead.endPos,
-    z3NorthLead.endYaw,
-    38,
+    z3NorthTurnEast.endPos,
+    z3NorthTurnEast.endYaw,
+    39,
     (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
-    z3NorthLead.lastId,
+    z3NorthTurnEast.lastId,
     { includeStart: false },
   );
   const z3NorthSerp = addSerpentineBlock(
     b,
     z3NorthLeg.endPos,
     z3NorthLeg.endYaw,
-    11,
-    38,
+    9,
+    36,
     0.78,
     -1,
     CASTLE_PALETTE,
     z3NorthLeg.lastId,
   );
 
-  const z3ApproachCurve = b.addConnectorCurve(
+  const z3WrapTurnSouth = b.addArc(
     z3NorthSerp.endPos,
     z3NorthSerp.endYaw,
-    [4, 0, -36],
+    2.0,
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
     z3NorthSerp.lastId,
+  );
+  const z3WrapSouthRun = b.addStraight(
+    z3WrapTurnSouth.endPos,
+    z3WrapTurnSouth.endYaw,
+    12.5,
+    (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
+    z3WrapTurnSouth.lastId,
+    { includeStart: false },
+  );
+  const z3ApproachCurve = b.addArc(
+    z3WrapSouthRun.endPos,
+    z3WrapSouthRun.endYaw,
+    2.46,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
+    z3WrapSouthRun.lastId,
   );
 
   const z3Monument = addMonumentCollapseSection(
@@ -493,13 +558,38 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
 
   b.addHappeningCandidate(z3Diamond.ids[Math.floor(z3Diamond.ids.length * 0.5)]);
 
-  const z3ToZ4 = b.addConnectorCurve(
+  // Route east of z3NorthSerp along x=+46 before turning east into Zone 4
+  const z3ToZ4Leg = b.addStraight(
     z3Diamond.endPos,
     z3Diamond.endYaw,
+    2.0,
+    (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
+    z3Diamond.lastId,
+    { includeStart: false },
+  );
+  const z3ToZ4Turn = b.addArc(
+    z3ToZ4Leg.endPos,
+    z3ToZ4Leg.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z3ToZ4Leg.lastId,
+  );
+  const z3ToZ4North = b.addStraight(
+    z3ToZ4Turn.endPos,
+    z3ToZ4Turn.endYaw,
+    40,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z3ToZ4Turn.lastId,
+    { includeStart: false },
+  );
+  const z3ToZ4 = b.addConnectorCurve(
+    z3ToZ4North.endPos,
+    z3ToZ4North.endYaw,
     [50 - DOMINO_STEP, 0, -64],
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
-    z3Diamond.lastId,
+    z3ToZ4North.lastId,
   );
   b.endZone();
 
@@ -516,7 +606,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z4EntryId = b.addDomino([50, 0, -64], Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(z3ToZ4.lastId, z4EntryId);
 
-  // North Giza Desert Serpentine (x: +52..+90, z: -68..-48, 12 passes)
+  // North Giza Desert Serpentine (x: +50..+88, z: -64..-54.64, 6 passes)
   const z4Leg1 = b.addStraight(
     [50, 0, -64],
     Math.PI / 2,
@@ -529,12 +619,54 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     b,
     z4Leg1.endPos,
     z4Leg1.endYaw,
-    11,
+    6,
     38,
     0.78,
     -1,
     PYRAMID_PALETTE,
     z4Leg1.lastId,
+  );
+
+  // Turn south (-Math.PI/2 from +X) along x=+90 past serpentine, run west to x=+72, then turn south (+Math.PI/2 from -X) into Pyramid approach
+  const z4TurnSouth = b.addArc(
+    z4NorthSerp.endPos,
+    z4NorthSerp.endYaw,
+    2.0,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4NorthSerp.lastId,
+  );
+  const z4EastClear = b.addStraight(
+    z4TurnSouth.endPos,
+    z4TurnSouth.endYaw,
+    2.0,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4TurnSouth.lastId,
+    { includeStart: false },
+  );
+  const z4TurnWest = b.addArc(
+    z4EastClear.endPos,
+    z4EastClear.endYaw,
+    2.0,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4EastClear.lastId,
+  );
+  const z4WestRun = b.addStraight(
+    z4TurnWest.endPos,
+    z4TurnWest.endYaw,
+    14.0,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4TurnWest.lastId,
+    { includeStart: false },
+  );
+  const z4TurnIntoMonument = b.addArc(
+    z4WestRun.endPos,
+    z4WestRun.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4WestRun.lastId,
   );
 
   const z4Monument = addMonumentCollapseSection(
@@ -549,23 +681,55 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
       palette: PYRAMID_PALETTE,
       commentaryImpact: '第4の標的・ギザの大ピラミッド！14段の巨大ピラミッドが崩れ落ちるーー！！',
     },
-    z4NorthSerp.ids,
-    z4NorthSerp.lastId,
+    z4TurnIntoMonument.ids,
+    z4TurnIntoMonument.lastId,
   );
 
-  // South desert serpentine (x: +56..+88, z: -14..-2, 7 passes)
-  const z4SouthLead = b.addConnectorCurve(
+  // Route west & south cleanly before South desert serpentine (x: +54..+88, z: -5..+4.36, 6 passes)
+  const z4OutTurnWest = b.addArc(
     z4Monument.endPos,
     z4Monument.endYaw,
-    [56, 0, -14],
-    Math.PI / 2,
+    2.0,
+    -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
     z4Monument.lastId,
+  );
+  const z4OutWestRun = b.addStraight(
+    z4OutTurnWest.endPos,
+    z4OutTurnWest.endYaw,
+    16.0,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4OutTurnWest.lastId,
+    { includeStart: false },
+  );
+  const z4OutTurnSouth = b.addArc(
+    z4OutWestRun.endPos,
+    z4OutWestRun.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4OutWestRun.lastId,
+  );
+  const z4OutDrop = b.addStraight(
+    z4OutTurnSouth.endPos,
+    z4OutTurnSouth.endYaw,
+    4.5,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4OutTurnSouth.lastId,
+    { includeStart: false },
+  );
+  const z4SouthLead = b.addArc(
+    z4OutDrop.endPos,
+    z4OutDrop.endYaw,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
+    z4OutDrop.lastId,
   );
   const z4SouthLeg = b.addStraight(
     z4SouthLead.endPos,
     z4SouthLead.endYaw,
-    32,
+    34,
     (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
     z4SouthLead.lastId,
     { includeStart: false },
@@ -574,8 +738,8 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     b,
     z4SouthLeg.endPos,
     z4SouthLeg.endYaw,
-    7,
-    32,
+    6,
+    34,
     0.78,
     -1,
     PYRAMID_PALETTE,
@@ -661,7 +825,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
 
   b.addHappeningCandidate(z5NorthSerp.ids[Math.floor(z5NorthSerp.ids.length * 0.5)]);
 
-  // South Rome serpentine (x: +54..+88, z: +58..+76, 10 passes)
+  // South Rome serpentine (x: +56..+88, z: +60..+74.04, 9 passes, ending west at x=56)
   const z5SouthLead = b.addConnectorCurve(
     z5Monument.endPos,
     z5Monument.endYaw,
@@ -682,7 +846,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     b,
     z5SouthLeg.endPos,
     z5SouthLeg.endYaw,
-    10,
+    9,
     32,
     0.78,
     -1,
@@ -693,7 +857,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z5ToZ6 = b.addConnectorCurve(
     z5SouthSerp.endPos,
     z5SouthSerp.endYaw,
-    [46 + DOMINO_STEP, 0, 20],
+    [46 + DOMINO_STEP, 0, 62],
     -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, ARC_PALETTE),
     z5SouthSerp.lastId,
@@ -710,18 +874,44 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     '8連シャンゼリゼが合流し、高さ10.5mのドミノ凱旋門を打ち砕く！',
   );
 
-  const z6EntryId = b.addDomino([46, 0, 20], -Math.PI / 2, 0xd4a44c, { isSpecial: true });
+  const z6EntryId = b.addDomino([46, 0, 62], -Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(z5ToZ6.lastId, z6EntryId);
 
-  // North 8-lane Champs-Élysées ribbon (x: +44 -> +6, z = 20)
-  const champs8 = b.addMultiLaneSection(
-    [46, 0, 20],
+  // Route cleanly inside Zone 6 up to Champs-Élysées start [44, 0, 20]
+  const z6NorthTurn = b.addArc(
+    [46, 0, 62],
     -Math.PI / 2,
-    40,
+    2.0,
+    -Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, ARC_PALETTE),
+    z6EntryId,
+  );
+  const z6NorthRun = b.addStraight(
+    z6NorthTurn.endPos,
+    Math.PI,
+    38,
+    (i, n) => studioGradientColor(i / n, ARC_PALETTE),
+    z6NorthTurn.lastId,
+    { includeStart: false },
+  );
+  const z6ChampsLead = b.addArc(
+    z6NorthRun.endPos,
+    Math.PI,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, ARC_PALETTE),
+    z6NorthRun.lastId,
+  );
+
+  // North 8-lane Champs-Élysées ribbon (x: +42 -> +4, z = 20)
+  const champs8 = b.addMultiLaneSection(
+    z6ChampsLead.endPos,
+    -Math.PI / 2,
+    38,
     8,
     (u, lane) => (lane - 3.5) * 1.15 + 0.3 * Math.sin(u * Math.PI * 2),
     (lane) => hslToHex(205 + lane * 3, 0.24, 0.48 + (lane / 7) * 0.35),
-    z6EntryId,
+    z6ChampsLead.lastId,
   );
 
   const z6Monument = addMonumentCollapseSection(
@@ -741,7 +931,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     champs8.lastId,
   );
 
-  // South Paris Serpentine (x: +6..+42, z: +58..+76, 10 passes)
+  // South Paris Serpentine (x: +6..+42, z: +60..+74.04, 9 passes, ending west at x=6)
   const z6SouthLead = b.addConnectorCurve(
     z6Monument.endPos,
     z6Monument.endYaw,
@@ -762,7 +952,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     b,
     z6SouthLeg.endPos,
     z6SouthLeg.endYaw,
-    10,
+    9,
     36,
     0.78,
     -1,
@@ -775,7 +965,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z6ToZ7 = b.addConnectorCurve(
     z6SouthSerp.endPos,
     z6SouthSerp.endYaw,
-    [-2 + DOMINO_STEP, 0, 18],
+    [0 + DOMINO_STEP, 0, 68],
     -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, EIFFEL_PALETTE),
     z6SouthSerp.lastId,
@@ -792,16 +982,42 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     '高さ17.5mの鉄骨トラス塔がスローモーションでダイナミックに崩落！！',
   );
 
-  const z7EntryId = b.addDomino([-2, 0, 18], -Math.PI / 2, 0xd4a44c, { isSpecial: true });
+  const z7EntryId = b.addDomino([0, 0, 68], -Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(z6ToZ7.lastId, z7EntryId);
 
-  // North Eiffel promenade serpentine (x: -44..-4, z: +10..+28, 11 passes)
-  const z7NorthLeg = b.addStraight(
-    [-2, 0, 18],
+  // Route north along x=-2 (clear of Zone 7 serpentines) to [-4, 0, 18]
+  const z7TurnNorth = b.addArc(
+    [0, 0, 68],
     -Math.PI / 2,
-    40,
+    2.0,
+    -Math.PI / 2,
     (i, n) => studioGradientColor(i / n, EIFFEL_PALETTE),
     z7EntryId,
+  );
+  const z7EastNorthRun = b.addStraight(
+    z7TurnNorth.endPos,
+    Math.PI,
+    46,
+    (i, n) => studioGradientColor(i / n, EIFFEL_PALETTE),
+    z7TurnNorth.lastId,
+    { includeStart: false },
+  );
+  const z7TurnWest = b.addArc(
+    z7EastNorthRun.endPos,
+    Math.PI,
+    2.0,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, EIFFEL_PALETTE),
+    z7EastNorthRun.lastId,
+  );
+
+  // North Eiffel promenade serpentine (x: -44..-6, z: +18..+32, 9 passes, clear of x=-2 return run)
+  const z7NorthLeg = b.addStraight(
+    z7TurnWest.endPos,
+    -Math.PI / 2,
+    38,
+    (i, n) => studioGradientColor(i / n, EIFFEL_PALETTE),
+    z7TurnWest.lastId,
     { includeStart: false },
   );
   const z7NorthSerp = addSerpentineBlock(
@@ -809,7 +1025,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     z7NorthLeg.endPos,
     z7NorthLeg.endYaw,
     9,
-    40,
+    35,
     0.78,
     1,
     EIFFEL_PALETTE,

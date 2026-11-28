@@ -23,8 +23,6 @@ export interface SimulationStepResult {
 }
 
 const PROPAGATION_THRESHOLD_RAD = 0.38;
-const LEAN_ANGLE_RAD = 1.3;
-const TERMINAL_ANGLE_RAD = 1.54;
 const MAX_SUBSTEP_SEC = 1 / 120;
 
 /**
@@ -46,6 +44,8 @@ export class SimulationEngine {
   private readonly fallingIds = new Set<number>();
   private readonly causalOrder: number[];
   private readonly causalRank: Int32Array;
+  private readonly restAngles: Float32Array;
+  private bounceCount: Uint8Array;
   private propagated: Uint8Array;
   private gimmickFired: Uint8Array;
   private cuesFired: Uint8Array;
@@ -73,6 +73,8 @@ export class SimulationEngine {
     this.gimmickSolver = new GimmickSolver(course.gimmicks);
 
     const len = course.dominoes.length;
+    this.restAngles = new Float32Array(len);
+    this.bounceCount = new Uint8Array(len);
     this.propagated = new Uint8Array(len);
     this.gimmickFired = new Uint8Array(len);
     this.cuesFired = new Uint8Array(len);
@@ -81,6 +83,27 @@ export class SimulationEngine {
       const d = course.dominoes[i];
       this.dominoById.set(d.id, d);
       this.idToIndex.set(d.id, i);
+    }
+
+    for (let i = 0; i < len; i++) {
+      const d = course.dominoes[i];
+      if (d.nextIds.length === 0) {
+        this.restAngles[i] = 1.5;
+      } else {
+        let minDist = Infinity;
+        for (let n = 0; n < d.nextIds.length; n++) {
+          const next = this.dominoById.get(d.nextIds[n]);
+          if (!next) continue;
+          const dist = Math.hypot(
+            next.position[0] - d.position[0],
+            next.position[2] - d.position[2]
+          );
+          if (dist < minDist) minDist = dist;
+        }
+        this.restAngles[i] = Number.isFinite(minDist)
+          ? Math.max(1.14, Math.min(1.36, 1.06 + (minDist - 0.36) * 0.62))
+          : 1.24;
+      }
     }
 
     for (const z of course.zones) {
@@ -257,6 +280,7 @@ export class SimulationEngine {
 
   public reset(): void {
     this.fallingIds.clear();
+    this.bounceCount.fill(0);
     this.propagated.fill(0);
     this.gimmickFired.fill(0);
     this.cuesFired.fill(0);
@@ -356,6 +380,7 @@ export class SimulationEngine {
     if (!targetZone) return;
 
     this.fallingIds.clear();
+    this.bounceCount.fill(0);
     this.propagated.fill(0);
     this.gimmickFired.fill(0);
     this.cuesFired.fill(0);
@@ -373,7 +398,7 @@ export class SimulationEngine {
 
       if (isPrior) {
         d.state = 'fallen';
-        d.angle = d.nextIds.length > 0 ? LEAN_ANGLE_RAD : TERMINAL_ANGLE_RAD;
+        d.angle = this.restAngles[i];
         d.angularVelocity = 0;
         this.propagated[i] = 1;
         this.gimmickFired[i] = 1;
@@ -423,6 +448,7 @@ export class SimulationEngine {
 
     if (r >= 0.999) {
       this.fallingIds.clear();
+      this.bounceCount.fill(0);
       this.pendingResumeFrontier = [];
       this.pendingResumeGimmicks = [];
       this.stalledDominoId = null;
@@ -431,7 +457,7 @@ export class SimulationEngine {
       for (let i = 0; i < len; i++) {
         const d = this.course.dominoes[i];
         d.state = 'fallen';
-        d.angle = d.nextIds.length > 0 ? LEAN_ANGLE_RAD : TERMINAL_ANGLE_RAD;
+        d.angle = this.restAngles[i];
         d.angularVelocity = 0;
         this.propagated[i] = 1;
         this.gimmickFired[i] = 1;
@@ -475,6 +501,7 @@ export class SimulationEngine {
 
     const cutCount = Math.max(1, Math.min(len - 1, Math.floor(r * len)));
     this.fallingIds.clear();
+    this.bounceCount.fill(0);
     this.propagated.fill(0);
     this.gimmickFired.fill(0);
     this.cuesFired.fill(0);
@@ -492,7 +519,7 @@ export class SimulationEngine {
       const d = this.course.dominoes[i];
       if (fallenMask[i] === 1) {
         d.state = 'fallen';
-        d.angle = d.nextIds.length > 0 ? LEAN_ANGLE_RAD : TERMINAL_ANGLE_RAD;
+        d.angle = this.restAngles[i];
         d.angularVelocity = 0;
         this.propagated[i] = 1;
         this.gimmickFired[i] = 1;
@@ -680,8 +707,7 @@ export class SimulationEngine {
       }
 
       const idx = this.idToIndex.get(id) ?? id;
-      const maxAngle =
-        domino.nextIds.length > 0 ? LEAN_ANGLE_RAD : TERMINAL_ANGLE_RAD;
+      const maxAngle = this.restAngles[idx];
 
       // 1-DOF gravity + impact angular integration
       const gravityTorque = 32.0 * Math.sin(domino.angle + 0.16);
@@ -743,10 +769,16 @@ export class SimulationEngine {
       }
 
       if (domino.angle >= maxAngle) {
-        domino.angle = maxAngle;
-        domino.angularVelocity = 0;
-        domino.state = 'fallen';
-        this.fallingIds.delete(id);
+        if (this.bounceCount[idx] === 0 && domino.angularVelocity > 1.8) {
+          domino.angle = maxAngle;
+          domino.angularVelocity = -domino.angularVelocity * 0.14;
+          this.bounceCount[idx] = 1;
+        } else {
+          domino.angle = maxAngle;
+          domino.angularVelocity = 0;
+          domino.state = 'fallen';
+          this.fallingIds.delete(id);
+        }
       }
     }
 

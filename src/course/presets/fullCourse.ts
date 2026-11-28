@@ -29,11 +29,11 @@ export function buildFullCourse(): CourseDefinition {
     '真鍮の1枚目から一気に加速する王道スタジオウェーブ',
   );
 
-  // Hero straight runway heading +Z from (-65, 0, -49)
+  // Hero straight runway heading +Z from (-78, 0, -51)
   const heroRun = b.addStraight(
-    [-65, 0, -49],
+    [-78, 0, -51],
     0,
-    42,
+    44,
     (i, n) => studioGradientColor(i / n, ZONE1_PALETTE),
     undefined,
     { firstSpecial: true },
@@ -53,13 +53,13 @@ export function buildFullCourse(): CourseDefinition {
     durationMs: 4200,
   });
 
-  // High-density 30-pass serene wooden-studio serpentine across x: -65..-16, z: -49..-7
+  // High-density 30-pass serene wooden-studio serpentine across x: -78..-29, z: -53..-7
   let curPos = heroRun.endPos;
   let curYaw = heroRun.endYaw;
   let tailId = heroRun.lastId;
 
   const passes = 30;
-  const turnRadius = 0.78; // 1.56 unit lane pitch
+  const turnRadius = 0.82; // 1.64 unit lane pitch
   for (let p = 0; p < passes; p++) {
     const turnSign = p % 2 === 0 ? 1 : -1;
     const cStart = paletteColor(ZONE1_PALETTE, p);
@@ -67,7 +67,7 @@ export function buildFullCourse(): CourseDefinition {
     const uTurn = b.addArc(curPos, curYaw, turnRadius, turnSign * Math.PI, (i, n) =>
       studioGradientColor(i / n, [cStart, cEnd]),
     tailId);
-    const straightLen = p === passes - 1 ? 26 : 42;
+    const straightLen = p === passes - 1 ? 20 : 46;
     const leg = b.addStraight(
       uTurn.endPos,
       uTurn.endYaw,
@@ -97,15 +97,23 @@ export function buildFullCourse(): CourseDefinition {
     }
   }
 
-  // Sweeping S-slalom leading into Zone 2
-  const z1Slalom = b.addSlalom(
+  // Turn east (+X, +Math.PI/2 from +Z) past serpentine into clear corridor before S-slalom
+  const z1TurnRight = b.addArc(
     curPos,
     curYaw,
-    18,
-    2.5,
-    1.5,
+    2.4,
+    Math.PI / 2,
     (i, n) => studioGradientColor(i / n, ZONE1_PALETTE),
     tailId,
+  );
+  const z1Slalom = b.addSlalom(
+    z1TurnRight.endPos,
+    z1TurnRight.endYaw,
+    9,
+    1.4,
+    1.0,
+    (i, n) => studioGradientColor(i / n, ZONE1_PALETTE),
+    z1TurnRight.lastId,
   );
 
   const z1Exit = b.addConnectorCurve(
@@ -359,7 +367,7 @@ export function buildFullCourse(): CourseDefinition {
     ballRun.endPos,
     ballRun.endYaw,
     12,
-    2.2,
+    1.2,
     1.0,
     (i, n) => studioGradientColor(i / n, ZONE4_PALETTE),
     ballRun.lastId,
@@ -386,13 +394,13 @@ export function buildFullCourse(): CourseDefinition {
     (i, n) => studioGradientColor(i / Math.max(1, n), [0xe3d6c0, 0x5e768e]),
   );
 
-  // 6-pass run across x: +26..+12, z: +10..+48 before entering Zone 5 spiral
+  // 6-pass run across x: +25..+11, z: +10..+48 before entering Zone 5 spiral
   let z4Pos = seesaw.endPos;
   let z4Yaw = seesaw.endYaw;
   tailId = seesaw.lastId;
   for (let p = 0; p < 6; p++) {
     const sign = p % 2 === 0 ? -1 : 1;
-    const t = b.addArc(z4Pos, z4Yaw, 1.15, sign * Math.PI, (i, n) =>
+    const t = b.addArc(z4Pos, z4Yaw, p === 0 ? 1.65 : 1.15, sign * Math.PI, (i, n) =>
       studioGradientColor(i / n, ZONE4_PALETTE),
     tailId);
     const leg = b.addStraight(
@@ -411,11 +419,11 @@ export function buildFullCourse(): CourseDefinition {
     }
   }
 
-  // Curve cleanly into Zone 5 spiral outer rim (+7.5, 0, +22) heading -Z (yaw = Math.PI)
+  // Curve cleanly into Zone 5 spiral outer rim (+10.5, 0, +22) heading -Z (yaw = Math.PI)
   const z4ToZ5 = b.addConnectorCurve(
     z4Pos,
     z4Yaw,
-    [7.5, 0, 22 + DOMINO_STEP],
+    [10.5, 0, 22 + DOMINO_STEP],
     Math.PI,
     (i, n) => studioGradientColor(i / n, [0x46505e, 0xf4efe6]),
     tailId,
@@ -424,7 +432,7 @@ export function buildFullCourse(): CourseDefinition {
   b.endZone();
 
   // =========================================================================
-  // ZONE 5: Giant Inward Archimedean Spiral & Tower Collapse (center: [-8, 0, +22])
+  // ZONE 5: Giant Inward Archimedean Spiral & Tower Collapse (center: [-4, 0, +22])
   // =========================================================================
   b.beginZone(
     'zone-5',
@@ -433,11 +441,11 @@ export function buildFullCourse(): CourseDefinition {
     '12重の渦巻きが中央へ収束！圧巻の72ブロックタワー大崩壊',
   );
 
-  const spiralCenter: Vec3 = [-8, 0, 22];
+  const spiralCenter: Vec3 = [-4, 0, 22];
   b.addCameraCue({
     triggerDominoId: tailId,
     mode: 'overhead',
-    position: [-8, 25, 36],
+    position: [-4, 25, 36],
     lookAt: spiralCenter,
     transitionSeconds: 1.6,
   });
@@ -451,7 +459,7 @@ export function buildFullCourse(): CourseDefinition {
   const spiral = b.addSpiralAndTower(
     spiralCenter,
     {
-      outerRadius: 15.5,
+      outerRadius: 14.5,
       innerRadius: 2.5,
       turns: 12,
       startAngle: 0,
@@ -472,8 +480,8 @@ export function buildFullCourse(): CourseDefinition {
   b.addCameraCue({
     triggerDominoId: towerTriggerCueId,
     mode: 'dramatic_slow',
-    position: [-16, 4.6, 31],
-    lookAt: [-8, 1.8, 22],
+    position: [-12, 4.6, 31],
+    lookAt: [-4, 1.8, 22],
     transitionSeconds: 0.7,
     slowMotionScale: 0.28,
     slowMotionDurationSec: 3.8,
@@ -485,16 +493,32 @@ export function buildFullCourse(): CourseDefinition {
     durationMs: 4200,
   });
 
-  // Connect Zone 5 exit (-24.5, 0, 22) into Zone 6 mural bottom-center lead
-  const muralCenter: Vec3 = [-47, 0, 22];
+  // Route south around the mural frame before entering Zone 6 bottom-center lead
+  const muralCenter: Vec3 = [-52, 0, 16];
   const muralLead = getMuralEntryLead(muralCenter, FUJI_SAKURA_MURAL, 32);
-  const z5ToZ6 = b.addConnectorCurve(
+  const z5ExitSouthTurn = b.addArc(
     spiral.endPos,
     spiral.endYaw,
+    2.4,
+    Math.PI / 2,
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
+    spiral.lastId,
+  );
+  const z5ExitSouthLeg = b.addStraight(
+    z5ExitSouthTurn.endPos,
+    z5ExitSouthTurn.endYaw,
+    8.5,
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
+    z5ExitSouthTurn.lastId,
+    { includeStart: false },
+  );
+  const z5ToZ6 = b.addConnectorCurve(
+    z5ExitSouthLeg.endPos,
+    z5ExitSouthLeg.endYaw,
     muralLead.pos,
     muralLead.yaw,
     (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
-    spiral.lastId,
+    z5ExitSouthLeg.lastId,
   );
   tailId = z5ToZ6.lastId;
   b.endZone();
@@ -518,7 +542,7 @@ export function buildFullCourse(): CourseDefinition {
   b.addCameraCue({
     triggerDominoId: mural.firstId,
     mode: 'overhead',
-    position: [-47, 33, 44],
+    position: [-52, 33, 38],
     lookAt: muralCenter,
     transitionSeconds: 2.0,
   });
