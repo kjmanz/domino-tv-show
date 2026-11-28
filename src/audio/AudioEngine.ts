@@ -1,4 +1,8 @@
-import type { AudioMode, CollapseMechanism } from '../types/domino';
+import type {
+  AudioMode,
+  CollapseMechanism,
+  PitagoraSoundKind,
+} from '../types/domino';
 
 const MAX_CONCURRENT_CLACKS = 20;
 const CLACK_COOLDOWN_MS = 10;
@@ -223,6 +227,80 @@ export class AudioEngine {
     partials.forEach((freq, i) => {
       this.scheduleTone(freq, 0, 0.24 - i * 0.04, 'sine', 0.1 / (i + 1));
     });
+  }
+
+  public playPitagoraSound(kind: PitagoraSoundKind, noteIndex = 0): void {
+    if (
+      this.disposed ||
+      this.mode === 'mute' ||
+      !this.ctx ||
+      !this.dominoBus ||
+      !this.noiseBuffer ||
+      this.ctx.state !== 'running'
+    ) {
+      return;
+    }
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const triggerBusTone = (
+      freq: number,
+      delaySec: number,
+      durSec: number,
+      type: OscillatorType,
+      vol: number
+    ): void => {
+      const start = now + delaySec;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(vol, start + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + durSec);
+      osc.connect(gain);
+      gain.connect(this.dominoBus!);
+      osc.start(start);
+      osc.stop(start + durSec + 0.02);
+    };
+
+    switch (kind) {
+      case 'xylophone': {
+        const scale = [
+          523.25, 587.33, 659.25, 783.99, 880.0, 783.99, 880.0, 1046.5,
+        ];
+        const freq = scale[Math.abs(noteIndex) % scale.length];
+        triggerBusTone(freq, 0, 0.34, 'sine', 0.18);
+        triggerBusTone(freq * 2, 0, 0.14, 'triangle', 0.06);
+        // Subtle wooden mallet tap
+        triggerBusTone(freq * 3.1, 0, 0.025, 'sine', 0.04);
+        break;
+      }
+      case 'pendulum_clack': {
+        triggerBusTone(1940 + (noteIndex % 3) * 65, 0, 0.11, 'sine', 0.13);
+        triggerBusTone(3180, 0, 0.075, 'sine', 0.07);
+        break;
+      }
+      case 'cart_launch': {
+        // Woody release click + miniature brass bell
+        triggerBusTone(740, 0, 0.04, 'triangle', 0.12);
+        triggerBusTone(1318.5, 0.02, 0.28, 'sine', 0.14);
+        triggerBusTone(2637.0, 0.02, 0.18, 'sine', 0.05);
+        break;
+      }
+      case 'flag_pop': {
+        // Woody flip + cheerful 2-note Pitagora pip
+        triggerBusTone(620, 0, 0.035, 'triangle', 0.1);
+        triggerBusTone(880.0, 0.015, 0.11, 'triangle', 0.14);
+        triggerBusTone(1318.5, 0.095, 0.22, 'triangle', 0.16);
+        break;
+      }
+      case 'helix_tick': {
+        triggerBusTone(960 + (noteIndex % 4) * 55, 0, 0.032, 'triangle', 0.08);
+        break;
+      }
+    }
   }
 
   public playMechanismTrigger(mechanism?: CollapseMechanism): void {

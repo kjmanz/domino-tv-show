@@ -14,6 +14,7 @@ import type {
 } from '../../types/domino';
 import { LandmarkBuilder } from './LandmarkBuilder';
 import { MechanismBuilder } from './MechanismBuilder';
+import { PitagoraBuilder } from './PitagoraBuilder';
 import { SceneryBuilder } from './SceneryBuilder';
 import { VenueBuilder } from './VenueBuilder';
 
@@ -387,6 +388,9 @@ export function DominoCanvas() {
     const mechanismBuilder = new MechanismBuilder();
     scene.add(mechanismBuilder.group);
 
+    const pitagoraBuilder = new PitagoraBuilder();
+    scene.add(pitagoraBuilder.group);
+
     const applySceneryTheme = (theme: SceneryTheme) => {
       venue.setSceneryTheme(theme);
       scenery.setTheme(theme);
@@ -534,6 +538,10 @@ export function DominoCanvas() {
           audioEngine.playTowerCrash();
           break;
         }
+        case 'PITAGORA_SOUND': {
+          audioEngine.playPitagoraSound(event.kind, event.noteIndex);
+          break;
+        }
         case 'COURSE_COMPLETED': {
           store.updateTelemetry({
             fallenCount: event.totalCount,
@@ -566,6 +574,7 @@ export function DominoCanvas() {
       engine.setShowMode(useBroadcastStore.getState().showMode);
       gimmickVisuals = buildGimmickVisuals(scene, engine, woodBumpMap);
       mechanismBuilder.build(engine.getGimmickSolver().getMechanismStates());
+      pitagoraBuilder.build(engine.getGimmickSolver());
       towerVisualsDirty = true;
       wasTowerMotionActive = false;
 
@@ -837,8 +846,9 @@ export function DominoCanvas() {
         g.rotation.x = s.tiltAngle;
       }
 
-      // Collapse mechanisms
+      // Collapse mechanisms & Pitagora Switch contraptions
       mechanismBuilder.sync(solver.getMechanismStates());
+      pitagoraBuilder.sync(solver);
 
       // Tower collapse blocks (only re-upload matrices when dirty or in motion)
       if (gimmickVisuals.towerMesh) {
@@ -1026,6 +1036,7 @@ export function DominoCanvas() {
       audioEngine.dispose();
       landmarkBuilder.dispose();
       mechanismBuilder.dispose();
+      pitagoraBuilder.dispose();
       scenery.dispose();
       venue.dispose();
       disposeGimmickVisuals(scene, gimmickVisuals);

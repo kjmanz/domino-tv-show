@@ -1387,6 +1387,404 @@ export class CourseBuilder {
   }
 
   /**
+   * Pitagora Switch 1: Musical Xylophone Marble Run along arbitrary `yaw`.
+   * Marble rolls down an inclined 8-bar wooden xylophone (`origin -> endPosition`)
+   * and triggers `targetDominoId` at `endPosition + forward * 0.45`.
+   */
+  addXylophoneRunGimmick(
+    startPos: Vec3,
+    prevId: number,
+    gimmickId: string,
+    colorFn: ColorFn,
+    yaw = 0,
+    flagLabel = 'ドレミ♪',
+  ): PathResult {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const toWorld = (localZ: number, localY: number): Vec3 => [
+      startPos[0] + fx * localZ,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ,
+    ];
+
+    const stepRise = 0.16;
+    const steps = 10;
+    const ids: number[] = [];
+    let lastId = prevId;
+    let curLocalZ = 0;
+
+    for (let s = 1; s <= steps; s++) {
+      curLocalZ += DOMINO_STEP;
+      const topY = s * stepRise;
+      this.props.push({
+        id: this.nextPropId('xylo-stair'),
+        type: 'stair_step',
+        position: toWorld(curLocalZ, topY / 2),
+        size: [1.45, topY, DOMINO_STEP],
+        rotation: [0, yaw, 0],
+        color: s % 2 === 0 ? 0xd2b48c : 0xc5a276,
+      });
+      const id = this.addDomino(toWorld(curLocalZ, topY), yaw, colorFn(ids.length, 20));
+      this.link(lastId, id);
+      lastId = id;
+      ids.push(id);
+    }
+
+    const topY = steps * stepRise; // 1.60m
+    const triggerZ = curLocalZ + DOMINO_STEP;
+    this.props.push({
+      id: this.nextPropId('xylo-plat'),
+      type: 'stair_step',
+      position: toWorld(triggerZ + 0.08, topY / 2),
+      size: [1.5, topY, 0.9],
+      rotation: [0, yaw, 0],
+      color: 0x5c728a,
+    });
+
+    const triggerId = this.addDomino(toWorld(triggerZ, topY), yaw, 0xd4a44c, {
+      isSpecial: true,
+      triggerGimmickId: gimmickId,
+    });
+    this.link(lastId, triggerId);
+    ids.push(triggerId);
+
+    const originZ = triggerZ + 0.45;
+    const endZ = originZ + 8.4;
+    const targetZ = endZ + 0.45;
+
+    const targetId = this.addDomino(toWorld(targetZ, 0), yaw, 0xc28672, { isSpecial: true });
+    ids.push(targetId);
+
+    this.gimmicks.push({
+      id: gimmickId,
+      type: 'xylophone_run',
+      triggerDominoId: triggerId,
+      targetDominoId: targetId,
+      origin: toWorld(originZ, topY),
+      endPosition: toWorld(endZ, 0),
+      directionYaw: yaw,
+      flagLabel,
+    });
+
+    let tail = targetId;
+    let tailZ = targetZ;
+    for (let i = 1; i <= 8; i++) {
+      tailZ += DOMINO_STEP;
+      const id = this.addDomino(toWorld(tailZ, 0), yaw, colorFn(i, 8));
+      this.link(tail, id);
+      tail = id;
+      ids.push(id);
+    }
+
+    return {
+      firstId: ids[0],
+      lastId: tail,
+      endPos: toWorld(tailZ, 0),
+      endYaw: yaw,
+      ids,
+    };
+  }
+
+  /**
+   * Pitagora Switch 2: 5-Sphere Newton's Cradle Pendulum Relay along arbitrary `yaw`.
+   * Incoming trigger sits at `origin - forward * 1.56` and strikes outgoing `targetDominoId`
+   * at `origin + forward * 1.56`.
+   */
+  addPendulumRelayGimmick(
+    startPos: Vec3,
+    prevId: number,
+    gimmickId: string,
+    colorFn: ColorFn,
+    yaw = 0,
+    flagLabel = 'ピタ！',
+  ): PathResult {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const toWorld = (localZ: number, localY = 0): Vec3 => [
+      startPos[0] + fx * localZ,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ,
+    ];
+
+    const ids: number[] = [];
+    const leadId = this.addDomino(toWorld(DOMINO_STEP), yaw, colorFn(0, 10));
+    this.link(prevId, leadId);
+    ids.push(leadId);
+
+    const triggerZ = DOMINO_STEP * 2;
+    const triggerId = this.addDomino(toWorld(triggerZ), yaw, 0xd4a44c, {
+      isSpecial: true,
+      triggerGimmickId: gimmickId,
+    });
+    this.link(leadId, triggerId);
+    ids.push(triggerId);
+
+    const originZ = triggerZ + 1.56;
+    const targetZ = originZ + 1.56;
+    const targetId = this.addDomino(toWorld(targetZ), yaw, 0xc28672, { isSpecial: true });
+    ids.push(targetId);
+
+    this.gimmicks.push({
+      id: gimmickId,
+      type: 'pendulum_relay',
+      triggerDominoId: triggerId,
+      targetDominoId: targetId,
+      origin: toWorld(originZ, 0),
+      directionYaw: yaw,
+      flagLabel,
+    });
+
+    let tail = targetId;
+    let tailZ = targetZ;
+    for (let i = 1; i <= 8; i++) {
+      tailZ += DOMINO_STEP;
+      const id = this.addDomino(toWorld(tailZ), yaw, colorFn(i, 8));
+      this.link(tail, id);
+      tail = id;
+      ids.push(id);
+    }
+
+    return {
+      firstId: ids[0],
+      lastId: tail,
+      endPos: toWorld(tailZ),
+      endYaw: yaw,
+      ids,
+    };
+  }
+
+  /**
+   * Pitagora Switch 3: 4-Wheeled Wooden Rolling Cart with Semaphore Gate along arbitrary `yaw`.
+   * Climbs a 4-step launch pad (`y = 0.64m`), launches railcar (`origin -> endPosition`),
+   * and trips `targetDominoId` at `endPosition + forward * 0.50`.
+   */
+  addRollingCartGimmick(
+    startPos: Vec3,
+    prevId: number,
+    gimmickId: string,
+    colorFn: ColorFn,
+    yaw = 0,
+    flagLabel = 'GO!',
+  ): PathResult {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const toWorld = (localZ: number, localY = 0): Vec3 => [
+      startPos[0] + fx * localZ,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ,
+    ];
+
+    const stepRise = 0.16;
+    const steps = 4;
+    const ids: number[] = [];
+    let lastId = prevId;
+    let curLocalZ = 0;
+
+    for (let s = 1; s <= steps; s++) {
+      curLocalZ += DOMINO_STEP;
+      const topY = s * stepRise;
+      this.props.push({
+        id: this.nextPropId('cart-stair'),
+        type: 'stair_step',
+        position: toWorld(curLocalZ, topY / 2),
+        size: [1.35, topY, DOMINO_STEP],
+        rotation: [0, yaw, 0],
+        color: s % 2 === 0 ? 0xd2b48c : 0xc5a276,
+      });
+      const id = this.addDomino(toWorld(curLocalZ, topY), yaw, colorFn(ids.length, 10));
+      this.link(lastId, id);
+      lastId = id;
+      ids.push(id);
+    }
+
+    const topY = steps * stepRise; // 0.64m
+    const triggerZ = curLocalZ + DOMINO_STEP;
+    this.props.push({
+      id: this.nextPropId('cart-plat'),
+      type: 'stair_step',
+      position: toWorld(triggerZ, topY / 2),
+      size: [1.4, topY, 0.72],
+      rotation: [0, yaw, 0],
+      color: 0x46505e,
+    });
+
+    const triggerId = this.addDomino(toWorld(triggerZ, topY), yaw, 0xd4a44c, {
+      isSpecial: true,
+      triggerGimmickId: gimmickId,
+    });
+    this.link(lastId, triggerId);
+    ids.push(triggerId);
+
+    const originZ = triggerZ + 0.5;
+    const endZ = originZ + 9.5;
+    const targetZ = endZ + 0.5;
+
+    const targetId = this.addDomino(toWorld(targetZ, 0), yaw, 0xc28672, { isSpecial: true });
+    ids.push(targetId);
+
+    this.gimmicks.push({
+      id: gimmickId,
+      type: 'rolling_cart',
+      triggerDominoId: triggerId,
+      targetDominoId: targetId,
+      origin: toWorld(originZ, topY),
+      endPosition: toWorld(endZ, 0),
+      directionYaw: yaw,
+      flagLabel,
+    });
+
+    let tail = targetId;
+    let tailZ = targetZ;
+    for (let i = 1; i <= 8; i++) {
+      tailZ += DOMINO_STEP;
+      const id = this.addDomino(toWorld(tailZ, 0), yaw, colorFn(i, 8));
+      this.link(tail, id);
+      tail = id;
+      ids.push(id);
+    }
+
+    return {
+      firstId: ids[0],
+      lastId: tail,
+      endPos: toWorld(tailZ, 0),
+      endYaw: yaw,
+      ids,
+    };
+  }
+
+  /**
+   * Pitagora Switch 4: 3D Marble Helix Spiral Coaster around a central wooden mast (`helixTurns = 2.0`,
+   * `helixRadius = 1.85`, `topY = y0 + 4.4`, `bottomY = y0 + 0.38`).
+   * Climbs cleanly up an approach staircase + open-underneath cantilever ramp so the spiral
+   * loops freely without clipping, then shoots straight along `yaw` onto `targetDominoId`.
+   */
+  addMarbleHelixGimmick(
+    startPos: Vec3,
+    prevId: number,
+    gimmickId: string,
+    colorFn: ColorFn,
+    yaw = 0,
+    flagLabel = 'くるっ♪',
+  ): PathResult {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    const toWorld = (localZ: number, localY = 0, localX = 0): Vec3 => [
+      startPos[0] + fx * localZ + rx * localX,
+      startPos[1] + localY,
+      startPos[2] + fz * localZ + rz * localX,
+    ];
+
+    const helixRadius = 1.85;
+    const helixTurns = 2.0;
+    const triggerHeight = 4.02; // topY (4.4) - ballRadius (0.26) - chuteOffset (0.12)
+    const totalSteps = 24;
+    const stepRise = triggerHeight / totalSteps; // 0.1675m
+    const solidSteps = 20;
+    const ids: number[] = [];
+    let lastId = prevId;
+
+    // 1. Solid stair steps up to localZ = 10.40 (clear before spiral outer rim)
+    for (let s = 1; s <= solidSteps; s++) {
+      const lz = s * DOMINO_STEP;
+      const topY = s * stepRise;
+      this.props.push({
+        id: this.nextPropId('helix-stair'),
+        type: 'stair_step',
+        position: toWorld(lz, topY / 2),
+        size: [1.05, topY, DOMINO_STEP],
+        rotation: [0, yaw, 0],
+        color: s % 2 === 0 ? 0xd2b48c : 0xc5a276,
+      });
+      const id = this.addDomino(toWorld(lz, topY), yaw, colorFn(ids.length, 32));
+      this.link(lastId, id);
+      lastId = id;
+      ids.push(id);
+    }
+
+    // 2. Open-underneath cantilever ramp from localZ = 10.40 (y=3.35) to triggerZ = 13.00 (y=4.02)
+    const rampStartZ = solidSteps * DOMINO_STEP;
+    const rampStartY = solidSteps * stepRise;
+    const rampEndZ = (totalSteps + 1) * DOMINO_STEP; // 13.00m
+    const rampHorizLen = rampEndZ - rampStartZ;
+    const rampRise = triggerHeight - rampStartY;
+    const rampSlopeLen = Math.hypot(rampHorizLen, rampRise) + 0.18;
+    const rampPitchX = -Math.atan2(rampRise, rampHorizLen);
+    const rampThick = 0.18;
+
+    this.props.push({
+      id: this.nextPropId('helix-cantilever'),
+      type: 'ramp',
+      position: toWorld(
+        (rampStartZ + rampEndZ) / 2 + (rampThick / 2) * Math.sin(rampPitchX),
+        (rampStartY + triggerHeight) / 2 - (rampThick / 2) * Math.cos(rampPitchX),
+      ),
+      size: [0.95, rampThick, rampSlopeLen],
+      rotation: [rampPitchX, yaw, 0],
+      color: 0x5c728a,
+    });
+
+    for (let s = solidSteps + 1; s <= totalSteps; s++) {
+      const lz = s * DOMINO_STEP;
+      const topY = s * stepRise;
+      const id = this.addDomino(toWorld(lz, topY), yaw, colorFn(ids.length, 32));
+      this.link(lastId, id);
+      lastId = id;
+      ids.push(id);
+    }
+
+    const triggerZ = rampEndZ; // 25 * 0.52 = 13.00
+    const triggerId = this.addDomino(toWorld(triggerZ, triggerHeight), yaw, 0xd4a44c, {
+      isSpecial: true,
+      triggerGimmickId: gimmickId,
+    });
+    this.link(lastId, triggerId);
+    ids.push(triggerId);
+
+    // Helix origin sits at (entryPos - right * helixRadius) so 2.0 full turns enter & exit along localX=0
+    const entryZ = triggerZ + 0.55; // 13.55
+    const origin = toWorld(entryZ, 0, -helixRadius);
+    const endZ = entryZ + 2.4; // 15.95
+    const endPosition = toWorld(endZ, 0, 0);
+    const targetZ = endZ + 0.45; // 16.40
+
+    const targetId = this.addDomino(toWorld(targetZ, 0), yaw, 0xc28672, { isSpecial: true });
+    ids.push(targetId);
+
+    this.gimmicks.push({
+      id: gimmickId,
+      type: 'marble_helix',
+      triggerDominoId: triggerId,
+      targetDominoId: targetId,
+      origin,
+      endPosition,
+      directionYaw: yaw,
+      helixRadius,
+      helixTurns,
+      flagLabel,
+    });
+
+    let tail = targetId;
+    let tailZ = targetZ;
+    for (let i = 1; i <= 8; i++) {
+      tailZ += DOMINO_STEP;
+      const id = this.addDomino(toWorld(tailZ, 0), yaw, colorFn(i, 8));
+      this.link(tail, id);
+      tail = id;
+      ids.push(id);
+    }
+
+    return {
+      firstId: ids[0],
+      lastId: tail,
+      endPos: toWorld(tailZ, 0),
+      endYaw: yaw,
+      ids,
+    };
+  }
+
+  /**
    * Zone 5: Giant inward Archimedean spiral leading up onto a central raised podium
    * and triggering a 72-block tower collapse gimmick, then exiting along -X.
    */

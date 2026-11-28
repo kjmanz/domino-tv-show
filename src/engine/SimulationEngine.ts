@@ -840,6 +840,9 @@ export class SimulationEngine {
         },
         (gimmick) => {
           this.onEvent({ type: 'GIMMICK_IMPACT', gimmick });
+        },
+        (kind, noteIndex) => {
+          this.onEvent({ type: 'PITAGORA_SOUND', kind, noteIndex });
         }
       );
     }

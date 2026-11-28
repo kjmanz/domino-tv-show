@@ -247,7 +247,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z1Hero = b.addStraight(
     [-90, 0, -68],
     0,
-    12,
+    8,
     (i, n) => studioGradientColor(i / n, KYOTO_PALETTE),
     undefined,
     { firstSpecial: true },
@@ -267,30 +267,48 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     durationMs: 4400,
   });
 
-  // 3D Twin-Crest Wave Hill along the opening Kyoto runway
-  const z1WaveHill = b.addWaveHill(
+  // Pitagora Switch 1: Musical Xylophone Marble Run right on the opening Kyoto runway
+  const z1Xylophone = b.addXylophoneRunGimmick(
     z1Hero.endPos,
-    z1Hero.endYaw,
-    {
-      length: 14,
-      peakHeight: 1.9,
-      cycles: 2,
-      colorFn: (i, n) => studioGradientColor(i / n, KYOTO_PALETTE),
-    },
     z1Hero.lastId,
+    'pitagora-z1-xylophone',
+    (i, n) => studioGradientColor(i / Math.max(1, n), KYOTO_PALETTE),
+    0,
+    'ドレミ♪',
   );
   b.addCameraCue({
     triggerDominoId: z1Hero.lastId,
     mode: 'fixed',
-    position: [-98, 5.2, -52],
-    lookAt: [-90, 1.1, -49],
-    transitionSeconds: 1.1,
+    position: [-97.5, 5.2, -50],
+    lookAt: [-90, 1.0, -50.5],
+    transitionSeconds: 1.0,
   });
   b.addCommentaryCue({
     triggerDominoId: z1Hero.lastId,
-    text: 'いきなり3Dウェーブヒル！連続する木の坂道を駆け抜けていきます！',
-    emphasis: 'normal',
-    durationMs: 3200,
+    text: 'ピタゴラ木琴ラン発動！鉄球が音階を奏でながら駆け下りて旗が上がるーー！！',
+    emphasis: 'highlight',
+    durationMs: 3600,
+  });
+  addChaseResumeCue(b, z1Xylophone.lastId);
+
+  // 3D Twin-Crest Wave Hill after Xylophone Run
+  const z1WaveHill = b.addWaveHill(
+    z1Xylophone.endPos,
+    z1Xylophone.endYaw,
+    {
+      length: 12,
+      peakHeight: 1.9,
+      cycles: 2,
+      colorFn: (i, n) => studioGradientColor(i / n, KYOTO_PALETTE),
+    },
+    z1Xylophone.lastId,
+  );
+  b.addCameraCue({
+    triggerDominoId: z1Xylophone.lastId,
+    mode: 'fixed',
+    position: [-97.5, 5.0, -35],
+    lookAt: [-90, 1.1, -35],
+    transitionSeconds: 1.0,
   });
   addChaseResumeCue(b, z1WaveHill.lastId);
 
@@ -305,7 +323,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z1Leg2 = b.addStraight(
     z1Turn.endPos,
     z1Turn.endYaw,
-    24,
+    37,
     (i, n) => studioGradientColor(i / n, KYOTO_PALETTE),
     z1Turn.lastId,
     { includeStart: false },
@@ -532,22 +550,46 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     (i, n) => studioGradientColor(i / n, PAGODA_PALETTE),
     z2SouthDrop.lastId,
   );
-  const z2SpeedWall = b.addSpeedWaveWall(
+  // Pitagora Switch 2: 5-Sphere Newton's Cradle Pendulum Relay into SpeedWaveWall
+  const z2Pendulum = b.addPendulumRelayGimmick(
     z2SouthLead.endPos,
-    Math.PI / 2,
-    {
-      length: 34,
-      lanes: 6,
-      terraceStep: 0.3,
-      colorFn: (lane) => PAGODA_PALETTE[lane % PAGODA_PALETTE.length],
-    },
     z2SouthLead.lastId,
+    'pitagora-z2-pendulum',
+    (i, n) => studioGradientColor(i / Math.max(1, n), PAGODA_PALETTE),
+    Math.PI / 2,
+    'ピタ！',
   );
   b.addCameraCue({
     triggerDominoId: z2SouthLead.lastId,
     mode: 'fixed',
-    position: [-26, 8.2, -2],
-    lookAt: [-25, 0.8, -12],
+    position: [-38, 4.4, -5.5],
+    lookAt: [-39.9, 1.3, -12],
+    transitionSeconds: 1.0,
+  });
+  b.addCommentaryCue({
+    triggerDominoId: z2SouthLead.lastId,
+    text: '5連ニュートン振り子リレー！鋼球の衝撃が一瞬で次の列へ伝わります！',
+    emphasis: 'normal',
+    durationMs: 3200,
+  });
+  addChaseResumeCue(b, z2Pendulum.lastId);
+
+  const z2SpeedWall = b.addSpeedWaveWall(
+    z2Pendulum.endPos,
+    Math.PI / 2,
+    {
+      length: 28,
+      lanes: 6,
+      terraceStep: 0.3,
+      colorFn: (lane) => PAGODA_PALETTE[lane % PAGODA_PALETTE.length],
+    },
+    z2Pendulum.lastId,
+  );
+  b.addCameraCue({
+    triggerDominoId: z2Pendulum.lastId,
+    mode: 'fixed',
+    position: [-21, 8.0, -2],
+    lookAt: [-20, 0.8, -12],
     transitionSeconds: 1.2,
   });
   addChaseResumeCue(b, z2SpeedWall.lastId);
@@ -625,18 +667,41 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z3ReturnWest = b.addStraight(
     z3BridgeUTurn.endPos,
     z3BridgeUTurn.endYaw,
-    30.5,
+    13.24,
     (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
     z3BridgeUTurn.lastId,
     { includeStart: false },
   );
-  const z3WrapTurnSouth = b.addArc(
+  // Pitagora Switch 3: 4-Wheeled Wooden Rolling Cart with Semaphore Gate heading -X along z=-62
+  const z3Cart = b.addRollingCartGimmick(
     z3ReturnWest.endPos,
-    z3ReturnWest.endYaw,
+    z3ReturnWest.lastId,
+    'pitagora-z3-cart',
+    (i, n) => studioGradientColor(i / Math.max(1, n), CASTLE_PALETTE),
+    -Math.PI / 2,
+    'GO!',
+  );
+  b.addCameraCue({
+    triggerDominoId: z3ReturnWest.lastId,
+    mode: 'fixed',
+    position: [16, 4.4, -54],
+    lookAt: [16.5, 0.8, -62],
+    transitionSeconds: 1.0,
+  });
+  b.addCommentaryCue({
+    triggerDominoId: z3ReturnWest.lastId,
+    text: '木製トロッコ発車！踏切の旗を跳ね上げて白鷺城へ向かいます！',
+    emphasis: 'normal',
+    durationMs: 3200,
+  });
+  addChaseResumeCue(b, z3Cart.lastId);
+  const z3WrapTurnSouth = b.addArc(
+    z3Cart.endPos,
+    z3Cart.endYaw,
     2.0,
     Math.PI / 2,
     (i, n) => studioGradientColor(i / n, CASTLE_PALETTE),
-    z3ReturnWest.lastId,
+    z3Cart.lastId,
   );
   const z3WrapSouthRun = b.addStraight(
     z3WrapTurnSouth.endPos,
@@ -753,29 +818,36 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z4EntryId = b.addDomino([50, 0, -64], Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(z3ToZ4.lastId, z4EntryId);
 
-  // North Giza Iron Ball Run heading +X -> compact desert serpentine (x: +70..+88, z: -64..-54.64)
-  const z4BallRun = b.addBallRunGimmick(
+  // North Giza 3D Marble Helix Spiral Coaster heading +X -> compact desert serpentine (x: +72..+88, z: -64..-54.64)
+  const z4Helix = b.addMarbleHelixGimmick(
     [50, 0, -64],
     z4EntryId,
-    'monuments-z4-ball-run',
+    'pitagora-z4-helix',
     (i, n) => studioGradientColor(i / Math.max(1, n), PYRAMID_PALETTE),
     Math.PI / 2,
+    'くるっ♪',
   );
   b.addCameraCue({
     triggerDominoId: z4EntryId,
     mode: 'fixed',
-    position: [56, 5.2, -53],
-    lookAt: [59, 0.9, -64],
-    transitionSeconds: 1.0,
+    position: [70, 6.4, -52],
+    lookAt: [63.5, 2.2, -63],
+    transitionSeconds: 1.2,
   });
-  addChaseResumeCue(b, z4BallRun.lastId);
+  b.addCommentaryCue({
+    triggerDominoId: z4EntryId,
+    text: 'ピタゴラ螺旋コースター！地上4.4mから2回転ループで一気に駆け下りるーー！！',
+    emphasis: 'highlight',
+    durationMs: 3800,
+  });
+  addChaseResumeCue(b, z4Helix.lastId);
 
   const z4Leg1 = b.addStraight(
-    z4BallRun.endPos,
-    z4BallRun.endYaw,
-    19.5,
+    z4Helix.endPos,
+    z4Helix.endYaw,
+    17.44,
     (i, n) => studioGradientColor(i / n, PYRAMID_PALETTE),
-    z4BallRun.lastId,
+    z4Helix.lastId,
     { includeStart: false },
   );
   const z4NorthSerp = addSerpentineBlock(
@@ -783,7 +855,7 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     z4Leg1.endPos,
     z4Leg1.endYaw,
     6,
-    18,
+    16,
     0.78,
     -1,
     PYRAMID_PALETTE,
@@ -1156,30 +1228,31 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
     z6NorthRun.lastId,
   );
 
-  // North Paris Iron Ball Run -> 8-lane Champs-Élysées ribbon (x: +42 -> +3.6, z = 20)
-  const z6BallRun = b.addBallRunGimmick(
+  // North Paris Wooden Rolling Cart -> 8-lane Champs-Élysées ribbon (x: +42 -> +3.74, z = 20)
+  const z6Cart = b.addRollingCartGimmick(
     z6ChampsLead.endPos,
     z6ChampsLead.lastId,
-    'monuments-z6-ball-run',
+    'pitagora-z6-cart',
     (i, n) => studioGradientColor(i / Math.max(1, n), ARC_PALETTE),
     -Math.PI / 2,
+    'ピタ！',
   );
   b.addCameraCue({
     triggerDominoId: z6ChampsLead.lastId,
     mode: 'fixed',
-    position: [34, 5.5, 31],
-    lookAt: [33, 0.9, 20],
+    position: [34, 4.8, 29],
+    lookAt: [33, 0.8, 20],
     transitionSeconds: 1.0,
   });
-  addChaseResumeCue(b, z6BallRun.lastId);
+  addChaseResumeCue(b, z6Cart.lastId);
   const champs8 = b.addMultiLaneSection(
-    z6BallRun.endPos,
+    z6Cart.endPos,
     -Math.PI / 2,
-    20,
+    21,
     8,
     (u, lane) => (lane - 3.5) * 1.15 + 0.3 * Math.sin(u * Math.PI * 2),
     (lane) => hslToHex(205 + lane * 3, 0.24, 0.48 + (lane / 7) * 0.35),
-    z6BallRun.lastId,
+    z6Cart.lastId,
   );
 
   const z6Monument = addMonumentCollapseSection(
@@ -1462,23 +1535,40 @@ export function buildDominoMonumentsCourse(): CourseDefinition {
   const z8EntryId = b.addDomino([-52, 0, 84], -Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(z7ToZ8.lastId, z8EntryId);
 
-  // Tokyo Twin-Crest Wave Hill -> approach onto Tokyo avenue (-74, 0, 83.5) heading -Z
-  const z8WaveHill = b.addWaveHill(
+  // Celebratory Pendulum Relay -> Tokyo Twin-Crest Wave Hill -> approach onto Tokyo avenue (-74, 0, 83.5)
+  const z8Pendulum = b.addPendulumRelayGimmick(
     [-52, 0, 84],
-    -Math.PI / 2,
-    {
-      length: 14,
-      peakHeight: 1.85,
-      cycles: 2,
-      colorFn: (i, n) => studioGradientColor(i / n, TOKYO_PALETTE),
-    },
     z8EntryId,
+    'pitagora-z8-pendulum',
+    (i, n) => studioGradientColor(i / Math.max(1, n), TOKYO_PALETTE),
+    -Math.PI / 2,
+    '大成功！',
   );
   b.addCameraCue({
     triggerDominoId: z8EntryId,
     mode: 'fixed',
-    position: [-59, 5.4, 94],
-    lookAt: [-59, 1.1, 84],
+    position: [-56, 4.4, 90],
+    lookAt: [-54.1, 1.3, 84],
+    transitionSeconds: 1.0,
+  });
+  addChaseResumeCue(b, z8Pendulum.lastId);
+
+  const z8WaveHill = b.addWaveHill(
+    z8Pendulum.endPos,
+    z8Pendulum.endYaw,
+    {
+      length: 12,
+      peakHeight: 1.85,
+      cycles: 2,
+      colorFn: (i, n) => studioGradientColor(i / n, TOKYO_PALETTE),
+    },
+    z8Pendulum.lastId,
+  );
+  b.addCameraCue({
+    triggerDominoId: z8Pendulum.lastId,
+    mode: 'fixed',
+    position: [-66, 5.2, 93],
+    lookAt: [-65.8, 1.1, 84],
     transitionSeconds: 1.0,
   });
   addChaseResumeCue(b, z8WaveHill.lastId);

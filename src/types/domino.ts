@@ -103,9 +103,24 @@ export type CollapseMechanism =
   | 'battering_ram'
   | 'drop_weight_pulley';
 
+export type PitagoraSoundKind =
+  | 'xylophone'
+  | 'pendulum_clack'
+  | 'cart_launch'
+  | 'flag_pop'
+  | 'helix_tick';
+
 export interface GimmickDefinition {
   id: string;
-  type: 'ball_run' | 'seesaw' | 'tower_collapse' | 'confetti';
+  type:
+    | 'ball_run'
+    | 'seesaw'
+    | 'tower_collapse'
+    | 'confetti'
+    | 'xylophone_run'
+    | 'pendulum_relay'
+    | 'rolling_cart'
+    | 'marble_helix';
   triggerDominoId: number;
   targetDominoId?: number;
   origin: [number, number, number];
@@ -116,6 +131,9 @@ export interface GimmickDefinition {
   monumentShape?: MonumentShape;
   monumentScale?: number;
   collapseMechanism?: CollapseMechanism;
+  flagLabel?: string;
+  helixRadius?: number;
+  helixTurns?: number;
 }
 
 export type LandmarkType =
@@ -215,6 +233,11 @@ export type BroadcastEvent =
   | {
       type: 'GIMMICK_IMPACT';
       gimmick: GimmickDefinition;
+    }
+  | {
+      type: 'PITAGORA_SOUND';
+      kind: PitagoraSoundKind;
+      noteIndex?: number;
     }
   | {
       type: 'COURSE_COMPLETED';

@@ -2,6 +2,7 @@ import type {
   CollapseMechanism,
   GimmickDefinition,
   MonumentShape,
+  PitagoraSoundKind,
 } from '../types/domino';
 
 export interface MechanismRenderState {
@@ -49,6 +50,63 @@ export interface ConfettiParticleRenderState {
   position: [number, number, number];
   rotation: [number, number, number];
   color: number;
+  active: boolean;
+}
+
+export interface XylophoneRenderState {
+  id: string;
+  origin: [number, number, number];
+  endPosition: [number, number, number];
+  directionYaw: number;
+  ballPosition: [number, number, number];
+  ballRadius: number;
+  rotationX: number;
+  rotationZ: number;
+  barBounce: number[];
+  flagAngle: number;
+  flagLabel: string;
+  active: boolean;
+}
+
+export interface PendulumRenderState {
+  id: string;
+  origin: [number, number, number];
+  directionYaw: number;
+  angles: number[];
+  pivotHeight: number;
+  bobRadius: number;
+  spacing: number;
+  flagAngle: number;
+  flagLabel: string;
+  active: boolean;
+}
+
+export interface CartRenderState {
+  id: string;
+  origin: [number, number, number];
+  endPosition: [number, number, number];
+  directionYaw: number;
+  position: [number, number, number];
+  wheelAngle: number;
+  gateFlagAngle: number;
+  flagLabel: string;
+  active: boolean;
+}
+
+export interface HelixRenderState {
+  id: string;
+  origin: [number, number, number];
+  endPosition: [number, number, number];
+  directionYaw: number;
+  helixRadius: number;
+  helixTurns: number;
+  topY: number;
+  ballPosition: [number, number, number];
+  ballRadius: number;
+  rotationX: number;
+  rotationZ: number;
+  flagAngle: number;
+  flagLabel: string;
   active: boolean;
 }
 
@@ -134,6 +192,93 @@ interface ConfettiSim {
   particles: ConfettiParticleSim[];
   triggered: boolean;
   elapsed: number;
+}
+
+interface XylophoneSim {
+  def: GimmickDefinition;
+  ballRadius: number;
+  start: [number, number, number];
+  end: [number, number, number];
+  totalDist: number;
+  yaw: number;
+  progressDist: number;
+  speed: number;
+  rotationX: number;
+  rotationZ: number;
+  barBounce: number[];
+  nextBarIndex: number;
+  flagAngle: number;
+  flagTarget: number;
+  flagLabel: string;
+  triggered: boolean;
+  targetFired: boolean;
+  settled: boolean;
+  active: boolean;
+}
+
+interface PendulumSim {
+  def: GimmickDefinition;
+  origin: [number, number, number];
+  directionYaw: number;
+  angles: number[];
+  pivotHeight: number;
+  bobRadius: number;
+  spacing: number;
+  elapsed: number;
+  nextClackIndex: number;
+  flagAngle: number;
+  flagTarget: number;
+  flagLabel: string;
+  triggered: boolean;
+  targetFired: boolean;
+  settled: boolean;
+  active: boolean;
+}
+
+interface CartSim {
+  def: GimmickDefinition;
+  start: [number, number, number];
+  end: [number, number, number];
+  totalDist: number;
+  yaw: number;
+  progressDist: number;
+  speed: number;
+  wheelAngle: number;
+  gateFlagAngle: number;
+  gateFlagTarget: number;
+  gatePopped: boolean;
+  launchSoundPending: boolean;
+  flagLabel: string;
+  triggered: boolean;
+  targetFired: boolean;
+  settled: boolean;
+  active: boolean;
+}
+
+interface HelixSim {
+  def: GimmickDefinition;
+  origin: [number, number, number];
+  endPosition: [number, number, number];
+  directionYaw: number;
+  helixRadius: number;
+  helixTurns: number;
+  topY: number;
+  bottomY: number;
+  ballRadius: number;
+  chuteOffset: number;
+  u: number;
+  duDt: number;
+  ballPosition: [number, number, number];
+  rotationX: number;
+  rotationZ: number;
+  lastQuarterTick: number;
+  flagAngle: number;
+  flagTarget: number;
+  flagLabel: string;
+  triggered: boolean;
+  targetFired: boolean;
+  settled: boolean;
+  active: boolean;
 }
 
 const TOWER_BLOCK_COUNT = 72;
@@ -231,6 +376,10 @@ export class GimmickSolver {
   private seesaws: SeesawSim[] = [];
   private towers: TowerSim[] = [];
   private confettis: ConfettiSim[] = [];
+  private xylophones: XylophoneSim[] = [];
+  private pendulums: PendulumSim[] = [];
+  private carts: CartSim[] = [];
+  private helices: HelixSim[] = [];
   private gimmickById = new Map<string, { kind: string; index: number }>();
 
   constructor(
@@ -247,6 +396,10 @@ export class GimmickSolver {
     this.seesaws = [];
     this.towers = [];
     this.confettis = [];
+    this.xylophones = [];
+    this.pendulums = [];
+    this.carts = [];
+    this.helices = [];
     this.gimmickById.clear();
 
     for (const def of this.definitions) {
@@ -373,8 +526,216 @@ export class GimmickSolver {
           this.gimmickById.set(def.id, { kind: 'confetti', index });
           break;
         }
+        case 'xylophone_run': {
+          const ballRadius = 0.28;
+          const yaw = def.directionYaw ?? 0;
+          const start: [number, number, number] = [
+            def.origin[0],
+            def.origin[1] + ballRadius,
+            def.origin[2],
+          ];
+          const rawEnd = def.endPosition ?? [
+            def.origin[0] + Math.sin(yaw) * 8.5,
+            Math.max(0, def.origin[1] - 1.8),
+            def.origin[2] + Math.cos(yaw) * 8.5,
+          ];
+          const end: [number, number, number] = [
+            rawEnd[0],
+            rawEnd[1] + ballRadius,
+            rawEnd[2],
+          ];
+          const dx = end[0] - start[0];
+          const dy = end[1] - start[1];
+          const dz = end[2] - start[2];
+          const totalDist = Math.max(0.5, Math.hypot(dx, dy, dz));
+          const computedYaw = Math.atan2(dx, dz);
+
+          const index = this.xylophones.length;
+          this.xylophones.push({
+            def,
+            ballRadius,
+            start,
+            end,
+            totalDist,
+            yaw: Number.isFinite(computedYaw) ? computedYaw : yaw,
+            progressDist: 0,
+            speed: 0,
+            rotationX: 0,
+            rotationZ: 0,
+            barBounce: [0, 0, 0, 0, 0, 0, 0, 0],
+            nextBarIndex: 0,
+            flagAngle: 0,
+            flagTarget: 0,
+            flagLabel: def.flagLabel ?? 'ピタゴラ!',
+            triggered: false,
+            targetFired: false,
+            settled: false,
+            active: true,
+          });
+          this.gimmickById.set(def.id, { kind: 'xylophone_run', index });
+          break;
+        }
+        case 'pendulum_relay': {
+          const index = this.pendulums.length;
+          this.pendulums.push({
+            def,
+            origin: [...def.origin],
+            directionYaw: def.directionYaw ?? 0,
+            angles: [-0.68, 0, 0, 0, 0],
+            pivotHeight: 2.6,
+            bobRadius: 0.26,
+            spacing: 0.54,
+            elapsed: 0,
+            nextClackIndex: 0,
+            flagAngle: 0,
+            flagTarget: 0,
+            flagLabel: def.flagLabel ?? 'リレー!',
+            triggered: false,
+            targetFired: false,
+            settled: false,
+            active: true,
+          });
+          this.gimmickById.set(def.id, { kind: 'pendulum_relay', index });
+          break;
+        }
+        case 'rolling_cart': {
+          const yaw = def.directionYaw ?? 0;
+          const start: [number, number, number] = [...def.origin];
+          const end: [number, number, number] = def.endPosition
+            ? [...def.endPosition]
+            : [
+                def.origin[0] + Math.sin(yaw) * 7.5,
+                def.origin[1],
+                def.origin[2] + Math.cos(yaw) * 7.5,
+              ];
+          const dx = end[0] - start[0];
+          const dy = end[1] - start[1];
+          const dz = end[2] - start[2];
+          const totalDist = Math.max(0.5, Math.hypot(dx, dy, dz));
+          const computedYaw = Math.atan2(dx, dz);
+
+          const index = this.carts.length;
+          this.carts.push({
+            def,
+            start,
+            end,
+            totalDist,
+            yaw: Number.isFinite(computedYaw) ? computedYaw : yaw,
+            progressDist: 0,
+            speed: 0,
+            wheelAngle: 0,
+            gateFlagAngle: 0,
+            gateFlagTarget: 0,
+            gatePopped: false,
+            launchSoundPending: false,
+            flagLabel: def.flagLabel ?? 'GO!',
+            triggered: false,
+            targetFired: false,
+            settled: false,
+            active: true,
+          });
+          this.gimmickById.set(def.id, { kind: 'rolling_cart', index });
+          break;
+        }
+        case 'marble_helix': {
+          const directionYaw = def.directionYaw ?? 0;
+          const helixRadius = def.helixRadius ?? 1.85;
+          const helixTurns = def.helixTurns ?? 2.5;
+          const ballRadius = 0.26;
+          const chuteOffset = 0.12;
+          const topY = def.origin[1] + 4.4;
+          const bottomY = def.origin[1] + ballRadius + chuteOffset;
+          const endPhi = -directionYaw;
+          const exitX = def.origin[0] + helixRadius * Math.cos(endPhi);
+          const exitZ = def.origin[2] + helixRadius * Math.sin(endPhi);
+          const endPosition: [number, number, number] = def.endPosition
+            ? [...def.endPosition]
+            : [
+                exitX + Math.sin(directionYaw) * 2.4,
+                def.origin[1],
+                exitZ + Math.cos(directionYaw) * 2.4,
+              ];
+
+          const startPos = this.evalHelixPosition(
+            def.origin,
+            endPosition,
+            directionYaw,
+            helixRadius,
+            helixTurns,
+            topY,
+            bottomY,
+            ballRadius,
+            chuteOffset,
+            0
+          );
+
+          const index = this.helices.length;
+          this.helices.push({
+            def,
+            origin: [...def.origin],
+            endPosition,
+            directionYaw,
+            helixRadius,
+            helixTurns,
+            topY,
+            bottomY,
+            ballRadius,
+            chuteOffset,
+            u: 0,
+            duDt: 0,
+            ballPosition: startPos,
+            rotationX: 0,
+            rotationZ: 0,
+            lastQuarterTick: 0,
+            flagAngle: 0,
+            flagTarget: 0,
+            flagLabel: def.flagLabel ?? 'ゴール!',
+            triggered: false,
+            targetFired: false,
+            settled: false,
+            active: true,
+          });
+          this.gimmickById.set(def.id, { kind: 'marble_helix', index });
+          break;
+        }
       }
     }
+  }
+
+  private evalHelixPosition(
+    origin: [number, number, number],
+    endPosition: [number, number, number],
+    directionYaw: number,
+    helixRadius: number,
+    helixTurns: number,
+    topY: number,
+    bottomY: number,
+    ballRadius: number,
+    chuteOffset: number,
+    u: number
+  ): [number, number, number] {
+    const endTheta = helixTurns * 2 * Math.PI;
+    if (u <= 0.76) {
+      const s = Math.max(0, u / 0.76);
+      const theta = endTheta * s;
+      const phi = theta - endTheta - directionYaw;
+      return [
+        origin[0] + helixRadius * Math.cos(phi),
+        topY + (bottomY - topY) * s,
+        origin[2] + helixRadius * Math.sin(phi),
+      ];
+    }
+
+    const v = Math.min(1, (u - 0.76) / 0.24);
+    const phiExit = -directionYaw;
+    const ex0 = origin[0] + helixRadius * Math.cos(phiExit);
+    const ez0 = origin[2] + helixRadius * Math.sin(phiExit);
+    const endY = endPosition[1] + ballRadius + chuteOffset;
+    return [
+      ex0 + (endPosition[0] - ex0) * v,
+      bottomY + (endY - bottomY) * v,
+      ez0 + (endPosition[2] - ez0) * v,
+    ];
   }
 
   private selectImpactLocalPos(
@@ -1202,6 +1563,75 @@ export class GimmickSolver {
         }
       }
     }
+
+    for (const xylo of this.xylophones) {
+      if (completedGimmickIds.has(xylo.def.id)) {
+        xylo.triggered = true;
+        xylo.targetFired = true;
+        xylo.settled = true;
+        xylo.progressDist = xylo.totalDist;
+        xylo.speed = 0;
+        xylo.nextBarIndex = 8;
+        xylo.barBounce.fill(0);
+        xylo.flagAngle = Math.PI * 0.5;
+        xylo.flagTarget = Math.PI * 0.5;
+        xylo.active = false;
+      }
+    }
+
+    for (const pend of this.pendulums) {
+      if (completedGimmickIds.has(pend.def.id)) {
+        pend.triggered = true;
+        pend.targetFired = true;
+        pend.settled = true;
+        pend.elapsed = 2.6;
+        pend.nextClackIndex = 4;
+        pend.angles = [0, 0, 0, 0, 0];
+        pend.flagAngle = Math.PI * 0.5;
+        pend.flagTarget = Math.PI * 0.5;
+        pend.active = false;
+      }
+    }
+
+    for (const cart of this.carts) {
+      if (completedGimmickIds.has(cart.def.id)) {
+        cart.triggered = true;
+        cart.targetFired = true;
+        cart.settled = true;
+        cart.progressDist = cart.totalDist;
+        cart.speed = 0;
+        cart.gatePopped = true;
+        cart.launchSoundPending = false;
+        cart.gateFlagAngle = Math.PI * 0.5;
+        cart.gateFlagTarget = Math.PI * 0.5;
+        cart.active = false;
+      }
+    }
+
+    for (const helix of this.helices) {
+      if (completedGimmickIds.has(helix.def.id)) {
+        helix.triggered = true;
+        helix.targetFired = true;
+        helix.settled = true;
+        helix.u = 1;
+        helix.duDt = 0;
+        helix.ballPosition = this.evalHelixPosition(
+          helix.origin,
+          helix.endPosition,
+          helix.directionYaw,
+          helix.helixRadius,
+          helix.helixTurns,
+          helix.topY,
+          helix.bottomY,
+          helix.ballRadius,
+          helix.chuteOffset,
+          1
+        );
+        helix.flagAngle = Math.PI * 0.5;
+        helix.flagTarget = Math.PI * 0.5;
+        helix.active = false;
+      }
+    }
   }
 
   public trigger(gimmickId: string): void {
@@ -1244,6 +1674,31 @@ export class GimmickSolver {
       for (const p of confetti.particles) {
         p.active = true;
       }
+    } else if (entry.kind === 'xylophone_run') {
+      const xylo = this.xylophones[entry.index];
+      if (!xylo || xylo.triggered) return;
+      xylo.triggered = true;
+      xylo.active = true;
+      xylo.speed = 2.6;
+    } else if (entry.kind === 'pendulum_relay') {
+      const pend = this.pendulums[entry.index];
+      if (!pend || pend.triggered) return;
+      pend.triggered = true;
+      pend.active = true;
+      pend.elapsed = 0;
+    } else if (entry.kind === 'rolling_cart') {
+      const cart = this.carts[entry.index];
+      if (!cart || cart.triggered) return;
+      cart.triggered = true;
+      cart.active = true;
+      cart.speed = 2.2;
+      cart.launchSoundPending = true;
+    } else if (entry.kind === 'marble_helix') {
+      const helix = this.helices[entry.index];
+      if (!helix || helix.triggered) return;
+      helix.triggered = true;
+      helix.active = true;
+      helix.duDt = 0.24;
     }
   }
 
@@ -1404,7 +1859,8 @@ export class GimmickSolver {
     dt: number,
     onTargetTriggered: (targetDominoId: number) => void,
     onGimmickEvent?: (gimmick: GimmickDefinition) => void,
-    onMechanismImpact?: (gimmick: GimmickDefinition) => void
+    onMechanismImpact?: (gimmick: GimmickDefinition) => void,
+    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
   ): void {
     if (dt <= 0) return;
     const clampedDt = Math.min(dt, 0.05);
@@ -1418,6 +1874,30 @@ export class GimmickSolver {
       onMechanismImpact
     );
     this.updateConfetti(clampedDt);
+    this.updateXylophones(
+      clampedDt,
+      onTargetTriggered,
+      onGimmickEvent,
+      onPitagoraSound
+    );
+    this.updatePendulums(
+      clampedDt,
+      onTargetTriggered,
+      onGimmickEvent,
+      onPitagoraSound
+    );
+    this.updateCarts(
+      clampedDt,
+      onTargetTriggered,
+      onGimmickEvent,
+      onPitagoraSound
+    );
+    this.updateHelices(
+      clampedDt,
+      onTargetTriggered,
+      onGimmickEvent,
+      onPitagoraSound
+    );
   }
 
   private updateBalls(
@@ -1668,6 +2148,269 @@ export class GimmickSolver {
     }
   }
 
+  private updateXylophones(
+    dt: number,
+    onTargetTriggered: (targetDominoId: number) => void,
+    onGimmickEvent?: (gimmick: GimmickDefinition) => void,
+    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+  ): void {
+    for (const xylo of this.xylophones) {
+      if (!xylo.triggered) continue;
+
+      for (let i = 0; i < 8; i++) {
+        if (xylo.barBounce[i] > 0) {
+          xylo.barBounce[i] = Math.max(0, xylo.barBounce[i] - dt * 4.2);
+        }
+      }
+
+      if (xylo.flagAngle < xylo.flagTarget) {
+        xylo.flagAngle += (xylo.flagTarget - xylo.flagAngle) * Math.min(1, dt * 15);
+      }
+
+      if (xylo.settled) continue;
+
+      const heightDrop = Math.max(0, xylo.start[1] - xylo.end[1]);
+      const slopeAccel = (9.81 * heightDrop) / xylo.totalDist;
+      const accel = Math.max(3.8, slopeAccel + 2.4);
+
+      xylo.speed = Math.min(13.5, xylo.speed + accel * dt);
+      const stepDist = xylo.speed * dt;
+      xylo.progressDist += stepDist;
+
+      const rollAngle = stepDist / xylo.ballRadius;
+      xylo.rotationX += rollAngle * Math.cos(xylo.yaw);
+      xylo.rotationZ -= rollAngle * Math.sin(xylo.yaw);
+
+      const u = Math.min(1, xylo.progressDist / xylo.totalDist);
+      while (xylo.nextBarIndex < 8) {
+        const barU = 0.12 + xylo.nextBarIndex * 0.105;
+        if (u < barU) break;
+        xylo.barBounce[xylo.nextBarIndex] = 1.0;
+        onPitagoraSound?.('xylophone', xylo.nextBarIndex);
+        xylo.nextBarIndex += 1;
+      }
+
+      if (!xylo.targetFired && xylo.progressDist >= xylo.totalDist * 0.94) {
+        xylo.targetFired = true;
+        xylo.flagTarget = Math.PI * 0.5;
+        onPitagoraSound?.('flag_pop');
+        if (xylo.def.targetDominoId !== undefined) {
+          onTargetTriggered(xylo.def.targetDominoId);
+        }
+        onGimmickEvent?.(xylo.def);
+      }
+
+      if (xylo.progressDist >= xylo.totalDist) {
+        xylo.progressDist = xylo.totalDist;
+        xylo.speed = 0;
+        xylo.settled = true;
+      }
+    }
+  }
+
+  private updatePendulums(
+    dt: number,
+    onTargetTriggered: (targetDominoId: number) => void,
+    onGimmickEvent?: (gimmick: GimmickDefinition) => void,
+    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+  ): void {
+    for (const pend of this.pendulums) {
+      if (!pend.triggered) continue;
+
+      if (pend.flagAngle < pend.flagTarget) {
+        pend.flagAngle += (pend.flagTarget - pend.flagAngle) * Math.min(1, dt * 15);
+      }
+
+      if (pend.settled) continue;
+
+      pend.elapsed += dt;
+      const t = pend.elapsed;
+
+      if (t < 0.24) {
+        const u = t / 0.24;
+        pend.angles[0] = -0.68 * Math.cos(u * Math.PI * 0.5);
+      } else if (t < 0.4) {
+        pend.angles[0] = 0;
+        while (pend.nextClackIndex < 4) {
+          const clackTime = 0.24 + pend.nextClackIndex * 0.04;
+          if (t < clackTime) break;
+          onPitagoraSound?.('pendulum_clack', pend.nextClackIndex);
+          pend.nextClackIndex += 1;
+        }
+        const midPhase = (t - 0.24) / 0.16;
+        const pulse = Math.sin(midPhase * Math.PI) * 0.045;
+        pend.angles[1] = pulse * 0.6;
+        pend.angles[2] = pulse * 0.8;
+        pend.angles[3] = pulse;
+      } else if (t < 0.68) {
+        while (pend.nextClackIndex < 4) {
+          onPitagoraSound?.('pendulum_clack', pend.nextClackIndex);
+          pend.nextClackIndex += 1;
+        }
+        pend.angles[1] = 0;
+        pend.angles[2] = 0;
+        pend.angles[3] = 0;
+        const u = (t - 0.4) / 0.28;
+        pend.angles[4] = 0.72 * Math.sin(u * Math.PI * 0.5);
+      } else if (t < 2.6) {
+        const dtSettle = t - 0.68;
+        const damp = Math.exp(-2.4 * dtSettle);
+        const osc = Math.cos(dtSettle * 7.2) * 0.48 * damp;
+        if (osc >= 0) {
+          pend.angles[4] = osc;
+          pend.angles[0] = 0;
+        } else {
+          pend.angles[4] = 0;
+          pend.angles[0] = osc * 0.85;
+        }
+      } else {
+        pend.angles = [0, 0, 0, 0, 0];
+        pend.settled = true;
+      }
+
+      if (!pend.targetFired && pend.angles[4] >= 0.48) {
+        pend.targetFired = true;
+        pend.flagTarget = Math.PI * 0.5;
+        onPitagoraSound?.('flag_pop');
+        if (pend.def.targetDominoId !== undefined) {
+          onTargetTriggered(pend.def.targetDominoId);
+        }
+        onGimmickEvent?.(pend.def);
+      }
+    }
+  }
+
+  private updateCarts(
+    dt: number,
+    onTargetTriggered: (targetDominoId: number) => void,
+    onGimmickEvent?: (gimmick: GimmickDefinition) => void,
+    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+  ): void {
+    for (const cart of this.carts) {
+      if (!cart.triggered) continue;
+
+      if (cart.launchSoundPending) {
+        cart.launchSoundPending = false;
+        onPitagoraSound?.('cart_launch');
+      }
+
+      if (cart.gateFlagAngle < cart.gateFlagTarget) {
+        cart.gateFlagAngle +=
+          (cart.gateFlagTarget - cart.gateFlagAngle) * Math.min(1, dt * 16);
+      }
+
+      if (cart.settled) continue;
+
+      const u = Math.min(1, cart.progressDist / cart.totalDist);
+      if (u < 0.92) {
+        const heightDrop = Math.max(0, cart.start[1] - cart.end[1]);
+        const slopeAccel = (9.81 * heightDrop) / cart.totalDist;
+        const accel = Math.max(4.4, slopeAccel + 3.2);
+        cart.speed = Math.min(9.8, cart.speed + accel * dt);
+      } else {
+        // Smooth braking near bumper
+        cart.speed = Math.max(1.4, cart.speed * Math.exp(-5.0 * dt));
+      }
+
+      const stepDist = cart.speed * dt;
+      cart.progressDist += stepDist;
+      cart.wheelAngle += stepDist / 0.22;
+
+      const nextU = Math.min(1, cart.progressDist / cart.totalDist);
+      if (!cart.gatePopped && nextU >= 0.48) {
+        cart.gatePopped = true;
+        cart.gateFlagTarget = Math.PI * 0.5;
+        onPitagoraSound?.('flag_pop');
+      }
+
+      if (!cart.targetFired && cart.progressDist >= cart.totalDist * 0.95) {
+        cart.targetFired = true;
+        if (cart.def.targetDominoId !== undefined) {
+          onTargetTriggered(cart.def.targetDominoId);
+        }
+        onGimmickEvent?.(cart.def);
+      }
+
+      if (cart.progressDist >= cart.totalDist) {
+        cart.progressDist = cart.totalDist;
+        cart.speed = 0;
+        cart.settled = true;
+      }
+    }
+  }
+
+  private updateHelices(
+    dt: number,
+    onTargetTriggered: (targetDominoId: number) => void,
+    onGimmickEvent?: (gimmick: GimmickDefinition) => void,
+    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+  ): void {
+    for (const helix of this.helices) {
+      if (!helix.triggered) continue;
+
+      if (helix.flagAngle < helix.flagTarget) {
+        helix.flagAngle +=
+          (helix.flagTarget - helix.flagAngle) * Math.min(1, dt * 15);
+      }
+
+      if (helix.settled) continue;
+
+      const prevPos = helix.ballPosition;
+      helix.duDt = Math.min(0.62, helix.duDt + 0.16 * dt);
+      helix.u = Math.min(1, helix.u + helix.duDt * dt);
+
+      const nextPos = this.evalHelixPosition(
+        helix.origin,
+        helix.endPosition,
+        helix.directionYaw,
+        helix.helixRadius,
+        helix.helixTurns,
+        helix.topY,
+        helix.bottomY,
+        helix.ballRadius,
+        helix.chuteOffset,
+        helix.u
+      );
+
+      const dx = nextPos[0] - prevPos[0];
+      const dy = nextPos[1] - prevPos[1];
+      const dz = nextPos[2] - prevPos[2];
+      const stepDist = Math.hypot(dx, dy, dz);
+      if (stepDist > 1e-5) {
+        const yaw = Math.atan2(dx, dz);
+        const rollAngle = stepDist / helix.ballRadius;
+        helix.rotationX += rollAngle * Math.cos(yaw);
+        helix.rotationZ -= rollAngle * Math.sin(yaw);
+      }
+      helix.ballPosition = nextPos;
+
+      if (helix.u <= 0.76) {
+        const theta = helix.helixTurns * 2 * Math.PI * (helix.u / 0.76);
+        const quarterTick = Math.floor(theta / (Math.PI * 0.5));
+        if (quarterTick > helix.lastQuarterTick) {
+          helix.lastQuarterTick = quarterTick;
+          onPitagoraSound?.('helix_tick', quarterTick);
+        }
+      }
+
+      if (!helix.targetFired && helix.u >= 0.96) {
+        helix.targetFired = true;
+        helix.flagTarget = Math.PI * 0.5;
+        onPitagoraSound?.('flag_pop');
+        if (helix.def.targetDominoId !== undefined) {
+          onTargetTriggered(helix.def.targetDominoId);
+        }
+        onGimmickEvent?.(helix.def);
+      }
+
+      if (helix.u >= 1) {
+        helix.u = 1;
+        helix.duDt = 0;
+        helix.settled = true;
+      }
+    }
+  }
+
   /**
    * Returns true iff any tower/monument or collapse mechanism is currently active.
    */
@@ -1809,12 +2552,24 @@ export class GimmickSolver {
     for (const t of this.towers) {
       if (t.triggered && !t.targetFired) return true;
     }
+    for (const x of this.xylophones) {
+      if (x.triggered && !x.targetFired) return true;
+    }
+    for (const p of this.pendulums) {
+      if (p.triggered && !p.targetFired) return true;
+    }
+    for (const c of this.carts) {
+      if (c.triggered && !c.targetFired) return true;
+    }
+    for (const h of this.helices) {
+      if (h.triggered && !h.targetFired) return true;
+    }
     return false;
   }
 
   /**
-   * If a ball_run is actively rolling right now, returns its current world position
-   * so cameras can follow the ball across gaps cleanly.
+   * If a ball_run or Pitagora contraption is actively moving right now,
+   * returns its current world position so cameras follow smoothly across gaps.
    */
   public getActiveBallFront(): {
     position: [number, number, number];
@@ -1830,6 +2585,48 @@ export class GimmickSolver {
             ball.start[2] + (ball.end[2] - ball.start[2]) * t,
           ],
           yaw: ball.yaw,
+        };
+      }
+    }
+    for (const xylo of this.xylophones) {
+      if (xylo.triggered && !xylo.settled) {
+        const t = xylo.progressDist / xylo.totalDist;
+        return {
+          position: [
+            xylo.start[0] + (xylo.end[0] - xylo.start[0]) * t,
+            xylo.start[1] + (xylo.end[1] - xylo.start[1]) * t,
+            xylo.start[2] + (xylo.end[2] - xylo.start[2]) * t,
+          ],
+          yaw: xylo.yaw,
+        };
+      }
+    }
+    for (const cart of this.carts) {
+      if (cart.triggered && !cart.settled) {
+        const t = cart.progressDist / cart.totalDist;
+        return {
+          position: [
+            cart.start[0] + (cart.end[0] - cart.start[0]) * t,
+            cart.start[1] + (cart.end[1] - cart.start[1]) * t,
+            cart.start[2] + (cart.end[2] - cart.start[2]) * t,
+          ],
+          yaw: cart.yaw,
+        };
+      }
+    }
+    for (const helix of this.helices) {
+      if (helix.triggered && !helix.settled) {
+        return {
+          position: [...helix.ballPosition],
+          yaw: helix.directionYaw,
+        };
+      }
+    }
+    for (const pend of this.pendulums) {
+      if (pend.triggered && !pend.settled) {
+        return {
+          position: [pend.origin[0], pend.origin[1] + 0.8, pend.origin[2]],
+          yaw: pend.directionYaw,
         };
       }
     }
@@ -1897,5 +2694,88 @@ export class GimmickSolver {
       }
     }
     return result;
+  }
+
+  public getXylophoneStates(): XylophoneRenderState[] {
+    return this.xylophones.map((xylo) => {
+      const t = xylo.totalDist > 0 ? xylo.progressDist / xylo.totalDist : 0;
+      return {
+        id: xylo.def.id,
+        origin: [...xylo.def.origin],
+        endPosition: [
+          xylo.end[0],
+          xylo.end[1] - xylo.ballRadius,
+          xylo.end[2],
+        ],
+        directionYaw: xylo.yaw,
+        ballPosition: [
+          xylo.start[0] + (xylo.end[0] - xylo.start[0]) * t,
+          xylo.start[1] + (xylo.end[1] - xylo.start[1]) * t,
+          xylo.start[2] + (xylo.end[2] - xylo.start[2]) * t,
+        ],
+        ballRadius: xylo.ballRadius,
+        rotationX: xylo.rotationX,
+        rotationZ: xylo.rotationZ,
+        barBounce: [...xylo.barBounce],
+        flagAngle: xylo.flagAngle,
+        flagLabel: xylo.flagLabel,
+        active: xylo.active,
+      };
+    });
+  }
+
+  public getPendulumStates(): PendulumRenderState[] {
+    return this.pendulums.map((pend) => ({
+      id: pend.def.id,
+      origin: [...pend.origin],
+      directionYaw: pend.directionYaw,
+      angles: [...pend.angles],
+      pivotHeight: pend.pivotHeight,
+      bobRadius: pend.bobRadius,
+      spacing: pend.spacing,
+      flagAngle: pend.flagAngle,
+      flagLabel: pend.flagLabel,
+      active: pend.active,
+    }));
+  }
+
+  public getCartStates(): CartRenderState[] {
+    return this.carts.map((cart) => {
+      const t = cart.totalDist > 0 ? cart.progressDist / cart.totalDist : 0;
+      return {
+        id: cart.def.id,
+        origin: [...cart.start],
+        endPosition: [...cart.end],
+        directionYaw: cart.yaw,
+        position: [
+          cart.start[0] + (cart.end[0] - cart.start[0]) * t,
+          cart.start[1] + (cart.end[1] - cart.start[1]) * t,
+          cart.start[2] + (cart.end[2] - cart.start[2]) * t,
+        ],
+        wheelAngle: cart.wheelAngle,
+        gateFlagAngle: cart.gateFlagAngle,
+        flagLabel: cart.flagLabel,
+        active: cart.active,
+      };
+    });
+  }
+
+  public getHelixStates(): HelixRenderState[] {
+    return this.helices.map((helix) => ({
+      id: helix.def.id,
+      origin: [...helix.origin],
+      endPosition: [...helix.endPosition],
+      directionYaw: helix.directionYaw,
+      helixRadius: helix.helixRadius,
+      helixTurns: helix.helixTurns,
+      topY: helix.topY,
+      ballPosition: [...helix.ballPosition],
+      ballRadius: helix.ballRadius,
+      rotationX: helix.rotationX,
+      rotationZ: helix.rotationZ,
+      flagAngle: helix.flagAngle,
+      flagLabel: helix.flagLabel,
+      active: helix.active,
+    }));
   }
 }
