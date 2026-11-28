@@ -480,6 +480,36 @@ export function DominoCanvas() {
         });
         audioEngine.setBgmPlaying(true, isFinaleZone(zone?.index));
       },
+      seekToProgress: (ratio: number, options?: { pause?: boolean }) => {
+        if (!options?.pause) {
+          audioEngine.unlock();
+        }
+        engine.seekToProgress(ratio, options);
+        syncAllDominoes();
+        const step = engine.step(0);
+        const store = useBroadcastStore.getState();
+        store.setPhase(step.phase);
+        store.updateTelemetry({
+          fallenCount: step.fallenCount,
+          elapsedMs: step.elapsedMs,
+          currentZone: step.currentZone,
+        });
+        if (ratio <= 0.001) {
+          cameraDirector.setCourse(activeCourse);
+          cameraDirector.setMode(store.cameraMode);
+          cameraDirector.setSettings(store.cameraSettings);
+          audioEngine.setBgmPlaying(false);
+          audioEngine.updateCascadeDensity(0);
+        } else if (options?.pause) {
+          audioEngine.setBgmPlaying(false);
+          audioEngine.updateCascadeDensity(0);
+        } else if (step.phase === 'running') {
+          audioEngine.setBgmPlaying(true, isFinaleZone(step.currentZone?.index));
+        } else if (step.phase === 'completed') {
+          audioEngine.setBgmPlaying(true, true);
+          audioEngine.updateCascadeDensity(0);
+        }
+      },
       resetCourse: () => {
         engine.reset();
         syncAllDominoes();

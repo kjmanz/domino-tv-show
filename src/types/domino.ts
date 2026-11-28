@@ -167,6 +167,7 @@ export interface EngineCommandHandlers {
   pushFirst: (strength?: number) => void;
   rescueHappening: () => void;
   jumpToZone: (zoneId: string) => void;
+  seekToProgress: (ratio: number, options?: { pause?: boolean }) => void;
   resetCourse: () => void;
   setCourse: (courseId: string) => void;
 }

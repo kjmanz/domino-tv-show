@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { useBroadcastStore } from '../../store/useBroadcastStore';
 import type { AudioMode, CameraMode, CameraSettings } from '../../types/domino';
-import { formatProgressPercent, formatZoneTitle } from './formatters';
+import {
+  formatNumber,
+  formatProgressPercent,
+  formatZoneTitle,
+} from './formatters';
 
 const CAMERA_OPTIONS: Array<{ mode: CameraMode; label: string }> = [
   { mode: 'tv', label: 'おまかせ' },
@@ -166,6 +170,22 @@ export function ControlDock() {
   const handlers = useBroadcastStore((s) => s.handlers);
 
   const [tuningOpen, setTuningOpen] = useState(false);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubRatio, setScrubRatio] = useState<number | null>(null);
+  const [hoverRatio, setHoverRatio] = useState<number | null>(null);
+  const [hoveringZoneDot, setHoveringZoneDot] = useState(false);
+  const wasPausedRef = useRef(false);
+  const rafSeekRef = useRef<number | null>(null);
+  const pendingRatioRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rafSeekRef.current !== null) {
+        cancelAnimationFrame(rafSeekRef.current);
+      }
+    };
+  }, []);
 
   if (!hudVisible) {
     return (
@@ -184,7 +204,82 @@ export function ControlDock() {
   }
 
   const progressPct = formatProgressPercent(fallenCount, totalCount);
+  const exactProgressPct =
+    totalCount > 0
+      ? Math.min(100, Math.max(0, (fallenCount / totalCount) * 100))
+      : progressPct;
+  const displayPct =
+    isScrubbing && scrubRatio !== null ? scrubRatio * 100 : exactProgressPct;
+  const previewRatio =
+    isScrubbing && scrubRatio !== null ? scrubRatio : hoverRatio;
   const audioMeta = AUDIO_CYCLE[audioMode];
+
+  const computeRatio = (clientX: number): number => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const ratio = computeRatio(e.clientX);
+    wasPausedRef.current = phase === 'paused';
+    setIsScrubbing(true);
+    setScrubRatio(ratio);
+    setHoverRatio(ratio);
+    pendingRatioRef.current = ratio;
+    handlers?.seekToProgress(ratio, { pause: true });
+  };
+
+  const handleTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ratio = computeRatio(e.clientX);
+    setHoverRatio(ratio);
+    if (!isScrubbing) return;
+    setScrubRatio(ratio);
+    pendingRatioRef.current = ratio;
+    if (rafSeekRef.current === null) {
+      rafSeekRef.current = requestAnimationFrame(() => {
+        rafSeekRef.current = null;
+        if (pendingRatioRef.current !== null) {
+          handlers?.seekToProgress(pendingRatioRef.current, { pause: true });
+        }
+      });
+    }
+  };
+
+  const finishScrub = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isScrubbing) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (rafSeekRef.current !== null) {
+      cancelAnimationFrame(rafSeekRef.current);
+      rafSeekRef.current = null;
+    }
+    const finalRatio =
+      e.type === 'pointercancel'
+        ? (pendingRatioRef.current ?? scrubRatio ?? 0)
+        : computeRatio(e.clientX);
+    pendingRatioRef.current = null;
+    setIsScrubbing(false);
+    setScrubRatio(null);
+    handlers?.seekToProgress(finalRatio, { pause: wasPausedRef.current });
+  };
+
+  const findMatchingZone = (ratio: number) => {
+    if (zones.length === 0) return null;
+    const estDomino = Math.round(ratio * totalCount);
+    const exact = zones.find(
+      (z) => estDomino >= z.startDominoId && estDomino <= z.endDominoId
+    );
+    if (exact) return exact;
+    let fallback = zones[0];
+    for (const z of zones) {
+      if (z.startDominoId <= estDomino) fallback = z;
+    }
+    return fallback;
+  };
 
   const handlePlayPause = () => {
     if (phase === 'running') {
@@ -295,14 +390,65 @@ export function ControlDock() {
 
         {/* Main Floating Dock */}
         <div className="pointer-events-auto flex flex-col gap-2 rounded-2xl border border-white/12 bg-slate-950/75 px-3 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-md sm:px-4">
-          {/* Slim Progress Bar with clickable Zone 1-6 dots */}
-          <div className="relative flex h-4 items-center">
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+          {/* Interactive YouTube-style Scrubbable Seek Bar + Zone 1-6 dots */}
+          <div
+            ref={trackRef}
+            onPointerDown={handleTrackPointerDown}
+            onPointerMove={handleTrackPointerMove}
+            onPointerUp={finishScrub}
+            onPointerCancel={finishScrub}
+            onPointerLeave={() => {
+              if (!isScrubbing) setHoverRatio(null);
+            }}
+            className="group/seek relative flex h-6 cursor-pointer touch-none select-none items-center"
+          >
+            {/* Visual Track */}
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15 transition-all group-hover/seek:h-2">
               <div
-                className="h-full rounded-full bg-amber-300/90 transition-[width] duration-150"
-                style={{ width: `${progressPct}%` }}
+                className={`h-full rounded-full bg-amber-300/95 ${
+                  isScrubbing ? 'transition-none' : 'transition-[width] duration-100'
+                }`}
+                style={{ width: `${displayPct}%` }}
               />
             </div>
+
+            {/* Draggable Thumb Circle */}
+            <div
+              style={{ left: `${displayPct}%` }}
+              className={`pointer-events-none absolute top-1/2 z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-300 shadow-[0_0_10px_rgba(252,211,77,0.9)] transition-opacity ${
+                isScrubbing
+                  ? 'scale-110 opacity-100'
+                  : 'opacity-0 group-hover/seek:opacity-100'
+              }`}
+            />
+
+            {/* Floating Hover / Scrub Preview Tooltip */}
+            {previewRatio !== null && (!hoveringZoneDot || isScrubbing) && (() => {
+              const estDomino = Math.round(previewRatio * totalCount);
+              const matchingZone = findMatchingZone(previewRatio);
+              const clampedLeft = Math.min(92, Math.max(8, previewRatio * 100));
+              return (
+                <div
+                  style={{ left: `${clampedLeft}%` }}
+                  className="pointer-events-none absolute bottom-full z-30 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1 text-center text-[11px] shadow-xl backdrop-blur-md"
+                >
+                  <div className="flex items-center justify-center gap-1.5 font-semibold text-white">
+                    <span className="tabular-nums text-amber-300">
+                      {Math.round(previewRatio * 100)}%
+                    </span>
+                    <span className="text-white/30">|</span>
+                    <span className="tabular-nums">
+                      {formatNumber(estDomino)}枚
+                    </span>
+                  </div>
+                  {matchingZone && (
+                    <div className="text-[10px] text-slate-300">
+                      {formatZoneTitle(matchingZone.name)}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {zones.map((zone, idx) => {
               const ratio =
@@ -322,9 +468,15 @@ export function ControlDock() {
                 <button
                   key={zone.id}
                   type="button"
-                  onClick={() => handlers?.jumpToZone(zone.id)}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerEnter={() => setHoveringZoneDot(true)}
+                  onPointerLeave={() => setHoveringZoneDot(false)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlers?.jumpToZone(zone.id);
+                  }}
                   style={{ left: `${ratio * 100}%` }}
-                  className={`group absolute top-1/2 flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-[9px] font-bold transition-transform hover:z-20 hover:scale-125 ${
+                  className={`group absolute top-1/2 flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-[9px] font-bold transition-transform hover:z-25 hover:scale-125 ${
                     isActive
                       ? 'z-10 bg-amber-300 text-slate-950 shadow-[0_0_8px_rgba(252,211,77,0.8)]'
                       : isCleared

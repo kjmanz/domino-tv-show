@@ -44,6 +44,8 @@ export class SimulationEngine {
   private readonly commentaryCuesByDomino = new Map<number, CommentaryCue[]>();
 
   private readonly fallingIds = new Set<number>();
+  private readonly causalOrder: number[];
+  private readonly causalRank: Int32Array;
   private propagated: Uint8Array;
   private gimmickFired: Uint8Array;
   private cuesFired: Uint8Array;
@@ -57,6 +59,8 @@ export class SimulationEngine {
   private stalledDominoId: number | null = null;
   private scheduledHappeningIds = new Set<number>();
   private rescuedHappeningIds = new Set<number>();
+  private pendingResumeFrontier: number[] = [];
+  private pendingResumeGimmicks: string[] = [];
 
   private frontPosition: [number, number, number] = [0, 0, 0];
   private frontYaw = 0;
@@ -99,7 +103,102 @@ export class SimulationEngine {
       else this.commentaryCuesByDomino.set(cue.triggerDominoId, [cue]);
     }
 
+    this.causalOrder = this.computeCausalOrder();
+    this.causalRank = new Int32Array(len);
+    for (let rank = 0; rank < this.causalOrder.length; rank++) {
+      this.causalRank[this.causalOrder[rank]] = rank;
+    }
+
     this.reset();
+  }
+
+  private computeCausalOrder(): number[] {
+    const len = this.course.dominoes.length;
+    if (len === 0) return [];
+
+    const depth = new Float64Array(len);
+    depth.fill(Infinity);
+    depth[0] = 0;
+
+    // Min-heap of [depth, index] for exact Dijkstra wave-depth ordering
+    const heapDepth: number[] = [0];
+    const heapIndex: number[] = [0];
+
+    const pushHeap = (d: number, idx: number): void => {
+      heapDepth.push(d);
+      heapIndex.push(idx);
+      let i = heapDepth.length - 1;
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (heapDepth[parent] <= heapDepth[i]) break;
+        const td = heapDepth[parent];
+        const ti = heapIndex[parent];
+        heapDepth[parent] = heapDepth[i];
+        heapIndex[parent] = heapIndex[i];
+        heapDepth[i] = td;
+        heapIndex[i] = ti;
+        i = parent;
+      }
+    };
+
+    while (heapDepth.length > 0) {
+      const d = heapDepth[0];
+      const u = heapIndex[0];
+      const lastD = heapDepth.pop()!;
+      const lastI = heapIndex.pop()!;
+      if (heapDepth.length > 0) {
+        heapDepth[0] = lastD;
+        heapIndex[0] = lastI;
+        let i = 0;
+        const n = heapDepth.length;
+        while (true) {
+          let smallest = i;
+          const left = i * 2 + 1;
+          const right = left + 1;
+          if (left < n && heapDepth[left] < heapDepth[smallest]) smallest = left;
+          if (right < n && heapDepth[right] < heapDepth[smallest]) smallest = right;
+          if (smallest === i) break;
+          const td = heapDepth[i];
+          const ti = heapIndex[i];
+          heapDepth[i] = heapDepth[smallest];
+          heapIndex[i] = heapIndex[smallest];
+          heapDepth[smallest] = td;
+          heapIndex[smallest] = ti;
+          i = smallest;
+        }
+      }
+
+      if (d > depth[u]) continue;
+
+      const domino = this.course.dominoes[u];
+      for (let i = 0; i < domino.nextIds.length; i++) {
+        const v = this.idToIndex.get(domino.nextIds[i]);
+        if (v !== undefined && d + 1 < depth[v]) {
+          depth[v] = d + 1;
+          pushHeap(d + 1, v);
+        }
+      }
+
+      if (domino.triggerGimmickId) {
+        const g = this.gimmickById.get(domino.triggerGimmickId);
+        if (g && g.targetDominoId !== undefined) {
+          const v = this.idToIndex.get(g.targetDominoId);
+          if (v !== undefined && d + 12 < depth[v]) {
+            depth[v] = d + 12;
+            pushHeap(d + 12, v);
+          }
+        }
+      }
+    }
+
+    const order = Array.from({ length: len }, (_, i) => i);
+    order.sort((a, b) => {
+      const da = depth[a];
+      const db = depth[b];
+      if (da !== db) return da - db;
+      return this.course.dominoes[a].id - this.course.dominoes[b].id;
+    });
+    return order;
   }
 
   public getCourse(): CourseDefinition {
@@ -139,6 +238,20 @@ export class SimulationEngine {
       this.phase = 'paused';
     } else if (!paused && this.phase === 'paused') {
       this.phase = 'running';
+      if (
+        this.fallingIds.size === 0 &&
+        (this.pendingResumeFrontier.length > 0 ||
+          this.pendingResumeGimmicks.length > 0)
+      ) {
+        for (const id of this.pendingResumeFrontier) {
+          this.tipDomino(id, 10.0);
+        }
+        for (const gId of this.pendingResumeGimmicks) {
+          this.gimmickSolver.trigger(gId);
+        }
+        this.pendingResumeFrontier = [];
+        this.pendingResumeGimmicks = [];
+      }
     }
   }
 
@@ -147,6 +260,8 @@ export class SimulationEngine {
     this.propagated.fill(0);
     this.gimmickFired.fill(0);
     this.cuesFired.fill(0);
+    this.pendingResumeFrontier = [];
+    this.pendingResumeGimmicks = [];
     this.gimmickSolver.reset();
 
     for (const d of this.course.dominoes) {
@@ -207,6 +322,8 @@ export class SimulationEngine {
     if (!first) return;
 
     const clampedStrength = Math.max(0.25, Math.min(2.0, strength));
+    this.pendingResumeFrontier = [];
+    this.pendingResumeGimmicks = [];
     this.phase = 'running';
     this.elapsedMs = 0;
     this.idleCheckTimer = 0;
@@ -242,6 +359,8 @@ export class SimulationEngine {
     this.propagated.fill(0);
     this.gimmickFired.fill(0);
     this.cuesFired.fill(0);
+    this.pendingResumeFrontier = [];
+    this.pendingResumeGimmicks = [];
     this.gimmickSolver.reset();
 
     let fallen = 0;
@@ -284,6 +403,212 @@ export class SimulationEngine {
       this.frontPosition = [...startDomino.position];
       this.frontYaw = startDomino.yaw;
       this.tipDomino(startDomino.id, 9.6);
+    }
+  }
+
+  public seekToProgress(
+    ratio: number,
+    options?: { pause?: boolean }
+  ): void {
+    const r = Math.max(0, Math.min(1, ratio));
+    const len = this.course.dominoes.length;
+    if (len === 0) return;
+
+    if (r <= 0.001) {
+      this.pendingResumeFrontier = [];
+      this.pendingResumeGimmicks = [];
+      this.reset();
+      return;
+    }
+
+    if (r >= 0.999) {
+      this.fallingIds.clear();
+      this.pendingResumeFrontier = [];
+      this.pendingResumeGimmicks = [];
+      this.stalledDominoId = null;
+      this.idleCheckTimer = 0;
+
+      for (let i = 0; i < len; i++) {
+        const d = this.course.dominoes[i];
+        d.state = 'fallen';
+        d.angle = d.nextIds.length > 0 ? LEAN_ANGLE_RAD : TERMINAL_ANGLE_RAD;
+        d.angularVelocity = 0;
+        this.propagated[i] = 1;
+        this.gimmickFired[i] = 1;
+        this.cuesFired[i] = 1;
+      }
+
+      const completedGimmicks = new Set<string>();
+      const confettiGimmicks: string[] = [];
+      for (const g of this.course.gimmicks) {
+        if (g.type === 'confetti' && !options?.pause) {
+          confettiGimmicks.push(g.id);
+        } else {
+          completedGimmicks.add(g.id);
+        }
+      }
+      this.gimmickSolver.markGimmicksCompleted(completedGimmicks);
+      for (const id of confettiGimmicks) {
+        this.gimmickSolver.trigger(id);
+      }
+
+      const lastZone = this.course.zones[this.course.zones.length - 1] ?? null;
+      const lastDomino =
+        this.course.dominoes[this.causalOrder[len - 1]] ??
+        this.course.dominoes[len - 1];
+
+      this.fallenCount = len;
+      this.currentZone = lastZone;
+      this.elapsedMs = this.course.estimatedDurationSec * 1000;
+      this.frontPosition = lastZone
+        ? [...lastZone.startPosition]
+        : [...lastDomino.position];
+      this.frontYaw = lastDomino.yaw;
+      this.needsFullSync = true;
+      this.phase = options?.pause ? 'paused' : 'completed';
+
+      if (!options?.pause) {
+        this.completeCourse();
+      }
+      return;
+    }
+
+    const cutCount = Math.max(1, Math.min(len - 1, Math.floor(r * len)));
+    this.fallingIds.clear();
+    this.propagated.fill(0);
+    this.gimmickFired.fill(0);
+    this.cuesFired.fill(0);
+    this.pendingResumeFrontier = [];
+    this.pendingResumeGimmicks = [];
+    this.stalledDominoId = null;
+    this.idleCheckTimer = 0;
+
+    const fallenMask = new Uint8Array(len);
+    for (let k = 0; k < cutCount; k++) {
+      fallenMask[this.causalOrder[k]] = 1;
+    }
+
+    for (let i = 0; i < len; i++) {
+      const d = this.course.dominoes[i];
+      if (fallenMask[i] === 1) {
+        d.state = 'fallen';
+        d.angle = d.nextIds.length > 0 ? LEAN_ANGLE_RAD : TERMINAL_ANGLE_RAD;
+        d.angularVelocity = 0;
+        this.propagated[i] = 1;
+        this.gimmickFired[i] = 1;
+        this.cuesFired[i] = 1;
+      } else {
+        d.state = 'standing';
+        d.angle = 0;
+        d.angularVelocity = 0;
+      }
+    }
+
+    const frontierSet = new Set<number>();
+    for (let i = 0; i < len; i++) {
+      if (fallenMask[i] !== 1) continue;
+      const d = this.course.dominoes[i];
+      for (let n = 0; n < d.nextIds.length; n++) {
+        const nextId = d.nextIds[n];
+        const nextIdx = this.idToIndex.get(nextId);
+        if (nextIdx !== undefined && fallenMask[nextIdx] === 0) {
+          frontierSet.add(nextId);
+        }
+      }
+    }
+
+    const completedGimmicks = new Set<string>();
+    const activeBoundaryGimmicks: string[] = [];
+    for (const g of this.course.gimmicks) {
+      const trigIdx = this.idToIndex.get(g.triggerDominoId);
+      const targIdx =
+        g.targetDominoId !== undefined
+          ? this.idToIndex.get(g.targetDominoId)
+          : undefined;
+      if (trigIdx !== undefined && fallenMask[trigIdx] === 1) {
+        if (targIdx !== undefined && fallenMask[targIdx] === 0) {
+          activeBoundaryGimmicks.push(g.id);
+        } else {
+          completedGimmicks.add(g.id);
+        }
+      }
+    }
+    this.gimmickSolver.markGimmicksCompleted(completedGimmicks);
+
+    const cutNextDomino = this.course.dominoes[this.causalOrder[cutCount]];
+    if (frontierSet.size === 0 && activeBoundaryGimmicks.length === 0) {
+      frontierSet.add(cutNextDomino.id);
+    }
+
+    if (frontierSet.size > 0) {
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      let sinSum = 0;
+      let cosSum = 0;
+      let count = 0;
+      for (const id of frontierSet) {
+        const fd = this.getDomino(id);
+        if (!fd) continue;
+        sx += fd.position[0];
+        sy += fd.position[1];
+        sz += fd.position[2];
+        sinSum += Math.sin(fd.yaw);
+        cosSum += Math.cos(fd.yaw);
+        count += 1;
+      }
+      if (count > 0) {
+        this.frontPosition = [sx / count, sy / count, sz / count];
+        this.frontYaw = Math.atan2(sinSum, cosSum);
+      } else {
+        this.frontPosition = [...cutNextDomino.position];
+        this.frontYaw = cutNextDomino.yaw;
+      }
+    } else {
+      this.frontPosition = [...cutNextDomino.position];
+      this.frontYaw = cutNextDomino.yaw;
+    }
+
+    this.fallenCount = cutCount;
+    this.currentZone =
+      this.zoneById.get(cutNextDomino.zoneId) ?? this.currentZone;
+    this.elapsedMs = r * this.course.estimatedDurationSec * 1000;
+    this.needsFullSync = true;
+    this.refreshHappeningSchedule(cutNextDomino.id);
+
+    let bestCue: CameraCue | null = null;
+    let bestCueRank = -1;
+    for (const cue of this.course.cameraCues) {
+      if (cue.mode === 'dramatic_slow') continue;
+      const cueIdx = this.idToIndex.get(cue.triggerDominoId);
+      if (cueIdx !== undefined && fallenMask[cueIdx] === 1) {
+        const rank = this.causalRank[cueIdx];
+        if (rank >= bestCueRank) {
+          bestCueRank = rank;
+          bestCue = cue;
+        }
+      }
+    }
+    if (bestCue) {
+      this.onEvent({ type: 'CAMERA_CUE', cue: bestCue });
+    }
+
+    if (this.currentZone) {
+      this.onEvent({ type: 'ZONE_ENTERED', zone: this.currentZone });
+    }
+
+    if (options?.pause) {
+      this.pendingResumeFrontier = Array.from(frontierSet);
+      this.pendingResumeGimmicks = activeBoundaryGimmicks;
+      this.phase = 'paused';
+    } else {
+      this.phase = 'running';
+      for (const id of frontierSet) {
+        this.tipDomino(id, 10.0);
+      }
+      for (const gId of activeBoundaryGimmicks) {
+        this.gimmickSolver.trigger(gId);
+      }
     }
   }
 

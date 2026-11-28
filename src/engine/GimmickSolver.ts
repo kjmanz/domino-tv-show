@@ -374,17 +374,35 @@ export class GimmickSolver {
    * (used when jumping directly to a later zone).
    */
   public markGimmicksBeforeDomino(dominoId: number): void {
+    const completed = new Set<string>();
+    for (const def of this.definitions) {
+      if (def.triggerDominoId < dominoId) {
+        completed.add(def.id);
+      }
+    }
+    this.markGimmicksCompleted(completed);
+  }
+
+  /**
+   * Resets all gimmicks and marks the specified gimmick IDs as already
+   * triggered and settled/completed (used for timeline scrubbing).
+   */
+  public markGimmicksCompleted(completedGimmickIds: Set<string>): void {
+    this.reset();
+
     for (const ball of this.balls) {
-      if (ball.def.triggerDominoId < dominoId) {
+      if (completedGimmickIds.has(ball.def.id)) {
         ball.triggered = true;
         ball.targetFired = true;
         ball.settled = true;
         ball.progressDist = ball.totalDist;
         ball.speed = 0;
+        ball.active = false;
       }
     }
+
     for (const seesaw of this.seesaws) {
-      if (seesaw.def.triggerDominoId < dominoId) {
+      if (completedGimmickIds.has(seesaw.def.id)) {
         seesaw.triggered = true;
         seesaw.targetFired = true;
         seesaw.settled = true;
@@ -392,14 +410,50 @@ export class GimmickSolver {
         seesaw.angularVelocity = 0;
       }
     }
+
     for (const tower of this.towers) {
-      if (tower.def.triggerDominoId < dominoId) {
+      if (completedGimmickIds.has(tower.def.id)) {
         tower.triggered = true;
         tower.targetFired = true;
         tower.settled = true;
+        tower.elapsed = 3.0;
+        const rng = createSeededRng(hashString(tower.def.id) ^ 0x517cc1b7);
+        const podiumRadius = tower.radius * 1.12;
+
         for (const b of tower.blocks) {
+          const angle = rng() * Math.PI * 2;
+          const dist = tower.radius * (1.35 + rng() * 2.4);
+          const x = tower.origin[0] + Math.cos(angle) * dist;
+          const z = tower.origin[2] + Math.sin(angle) * dist;
+          const supportY = dist < podiumRadius ? tower.origin[1] : 0;
+
+          b.position[0] = x;
+          b.position[1] = supportY + b.scale[1] * 0.5;
+          b.position[2] = z;
+          b.velocity[0] = 0;
+          b.velocity[1] = 0;
+          b.velocity[2] = 0;
+          b.angularVelocity[0] = 0;
+          b.angularVelocity[1] = 0;
+          b.angularVelocity[2] = 0;
+
+          const halfYaw = (rng() - 0.5) * Math.PI;
+          b.quaternion[0] = 0;
+          b.quaternion[1] = Math.sin(halfYaw);
+          b.quaternion[2] = 0;
+          b.quaternion[3] = Math.cos(halfYaw);
           b.settled = true;
-          b.position[1] = Math.max(0.18, b.scale[1] * 0.5);
+        }
+      }
+    }
+
+    for (const confetti of this.confettis) {
+      if (completedGimmickIds.has(confetti.def.id)) {
+        confetti.triggered = true;
+        confetti.elapsed = 12.0;
+        for (const p of confetti.particles) {
+          p.settled = true;
+          p.active = false;
         }
       }
     }

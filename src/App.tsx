@@ -75,6 +75,26 @@ export default function App() {
         case ']':
           state.setPlaybackSpeed(Number((state.playbackSpeed + 0.25).toFixed(2)));
           break;
+        case 'ArrowRight': {
+          event.preventDefault();
+          const currentRatio =
+            state.totalCount > 0 ? state.fallenCount / state.totalCount : 0;
+          const nextRatio = Math.min(1, currentRatio + 0.05);
+          state.handlers?.seekToProgress(nextRatio, {
+            pause: state.phase === 'paused',
+          });
+          break;
+        }
+        case 'ArrowLeft': {
+          event.preventDefault();
+          const currentRatio =
+            state.totalCount > 0 ? state.fallenCount / state.totalCount : 0;
+          const nextRatio = Math.max(0, currentRatio - 0.05);
+          state.handlers?.seekToProgress(nextRatio, {
+            pause: state.phase === 'paused',
+          });
+          break;
+        }
       }
     };
 
