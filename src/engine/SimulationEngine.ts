@@ -310,10 +310,10 @@ export class SimulationEngine {
       };
     }
 
-    const clampedDt = Math.min(dt, 0.1);
+    const clampedDt = Math.min(dt, 0.25);
     this.elapsedMs += clampedDt * 1000;
 
-    const subSteps = Math.max(1, Math.ceil(clampedDt / MAX_SUBSTEP_SEC));
+    const subSteps = Math.min(32, Math.max(1, Math.ceil(clampedDt / MAX_SUBSTEP_SEC)));
     const subDt = clampedDt / subSteps;
 
     for (let s = 0; s < subSteps; s++) {

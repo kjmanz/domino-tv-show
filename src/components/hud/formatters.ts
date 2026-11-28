@@ -12,6 +12,17 @@ export function formatElapsedTime(ms: number): string {
   return `${mm}:${ss}.${cc}`;
 }
 
+export function formatShortTime(ms: number): string {
+  const safeMs = Math.max(0, Math.floor(ms));
+  const totalSeconds = Math.floor(safeMs / 1000);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60);
+
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
 export function formatNumber(value: number): string {
   return Math.max(0, Math.floor(value)).toLocaleString('en-US');
 }

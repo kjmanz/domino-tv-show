@@ -1,13 +1,19 @@
 import { create } from 'zustand';
-import type {
-  AudioMode,
-  CameraMode,
-  CommentaryCue,
-  EngineCommandHandlers,
-  PlaybackPhase,
-  ShowMode,
-  ZoneDefinition,
+import {
+  DEFAULT_CAMERA_SETTINGS,
+  type AudioMode,
+  type CameraMode,
+  type CameraSettings,
+  type CommentaryCue,
+  type EngineCommandHandlers,
+  type PlaybackPhase,
+  type ShowMode,
+  type ZoneDefinition,
 } from '../types/domino';
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
 
 export interface ActiveCommentary extends CommentaryCue {
   seq: number;
@@ -34,9 +40,10 @@ export interface BroadcastState {
   zones: ZoneDefinition[];
   phase: PlaybackPhase;
   cameraMode: CameraMode;
+  cameraSettings: CameraSettings;
   showMode: ShowMode;
   audioMode: AudioMode;
-  playbackSpeed: 0.25 | 1 | 2;
+  playbackSpeed: number;
   hudVisible: boolean;
 
   // Live telemetry
@@ -55,9 +62,11 @@ export interface BroadcastState {
 
   // Actions
   setCameraMode: (cameraMode: CameraMode) => void;
+  updateCameraSettings: (patch: Partial<CameraSettings>) => void;
+  resetCameraSettings: () => void;
   setShowMode: (showMode: ShowMode) => void;
   setAudioMode: (audioMode: AudioMode) => void;
-  setPlaybackSpeed: (speed: 0.25 | 1 | 2) => void;
+  setPlaybackSpeed: (speed: number) => void;
   toggleHud: (visible?: boolean) => void;
   setPhase: (phase: PlaybackPhase) => void;
   setPushCharge: (charge: number) => void;
@@ -79,9 +88,10 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   zones: [],
   phase: 'ready',
   cameraMode: 'tv',
+  cameraSettings: { ...DEFAULT_CAMERA_SETTINGS },
   showMode: 'perfect',
-  audioMode: 'full',
-  playbackSpeed: 1,
+  audioMode: 'domino_only',
+  playbackSpeed: 1.0,
   hudVisible: true,
 
   fallenCount: 0,
@@ -97,9 +107,28 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   registerHandlers: (handlers) => set({ handlers }),
 
   setCameraMode: (cameraMode) => set({ cameraMode }),
+  updateCameraSettings: (patch) =>
+    set((state) => {
+      const next = { ...state.cameraSettings, ...patch };
+      return {
+        cameraSettings: {
+          distance: clamp(next.distance, 0.45, 2.4),
+          height: clamp(next.height, 0.35, 2.4),
+          angleOffsetDeg: clamp(next.angleOffsetDeg, -180, 180),
+          fov: clamp(next.fov, 32, 72),
+          smoothness: clamp(next.smoothness, 0.3, 2.5),
+          autoSlowMo: Boolean(next.autoSlowMo),
+        },
+      };
+    }),
+  resetCameraSettings: () =>
+    set({ cameraSettings: { ...DEFAULT_CAMERA_SETTINGS } }),
   setShowMode: (showMode) => set({ showMode }),
   setAudioMode: (audioMode) => set({ audioMode }),
-  setPlaybackSpeed: (playbackSpeed) => set({ playbackSpeed }),
+  setPlaybackSpeed: (speed) =>
+    set({
+      playbackSpeed: Number.isFinite(speed) ? clamp(speed, 0.2, 4.0) : 1.0,
+    }),
   toggleHud: (visible) =>
     set((state) => ({
       hudVisible: typeof visible === 'boolean' ? visible : !state.hudVisible,

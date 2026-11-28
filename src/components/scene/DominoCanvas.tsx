@@ -377,7 +377,6 @@ export function DominoCanvas() {
           break;
         }
         case 'COMMENTARY': {
-          store.setCommentary(event.cue);
           break;
         }
         case 'HAPPENING_STOPPED': {
@@ -425,13 +424,15 @@ export function DominoCanvas() {
       engine.setShowMode(useBroadcastStore.getState().showMode);
       gimmickVisuals = buildGimmickVisuals(scene, engine);
 
+      const currentStore = useBroadcastStore.getState();
       cameraDirector.setCourse(course);
-      cameraDirector.setMode(useBroadcastStore.getState().cameraMode);
+      cameraDirector.setMode(currentStore.cameraMode);
+      cameraDirector.setSettings(currentStore.cameraSettings);
 
       audioEngine.setBgmPlaying(false);
       audioEngine.updateCascadeDensity(0);
 
-      useBroadcastStore.getState().setCourseMetadata({
+      currentStore.setCourseMetadata({
         courseId: course.id,
         courseTitle: course.title,
         zones: course.zones,
@@ -498,6 +499,9 @@ export function DominoCanvas() {
     const unsubscribeStore = useBroadcastStore.subscribe((state, prevState) => {
       if (state.cameraMode !== prevState.cameraMode) {
         cameraDirector.setMode(state.cameraMode);
+      }
+      if (state.cameraSettings !== prevState.cameraSettings) {
+        cameraDirector.setSettings(state.cameraSettings);
       }
       if (state.showMode !== prevState.showMode) {
         engine.setShowMode(state.showMode);
@@ -592,8 +596,22 @@ export function DominoCanvas() {
       }
     };
 
+    const handleWheel = (e: WheelEvent) => {
+      const store = useBroadcastStore.getState();
+      if (store.cameraMode !== 'orbit') {
+        e.preventDefault();
+        const currentDist = store.cameraSettings.distance;
+        const nextDist = Math.max(
+          0.45,
+          Math.min(2.4, currentDist * (1 + e.deltaY * 0.001))
+        );
+        store.updateCameraSettings({ distance: Number(nextDist.toFixed(2)) });
+      }
+    };
+
     const domElem = renderer.domElement;
     domElem.addEventListener('pointerdown', handlePointerDown);
+    domElem.addEventListener('wheel', handleWheel, { passive: false });
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerCancel);
@@ -801,6 +819,7 @@ export function DominoCanvas() {
 
       resizeObserver.disconnect();
       domElem.removeEventListener('pointerdown', handlePointerDown);
+      domElem.removeEventListener('wheel', handleWheel);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);

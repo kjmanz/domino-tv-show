@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type {
-  CameraCue,
-  CameraMode,
-  CourseDefinition,
-  PlaybackPhase,
+import {
+  DEFAULT_CAMERA_SETTINGS,
+  type CameraCue,
+  type CameraMode,
+  type CameraSettings,
+  type CourseDefinition,
+  type PlaybackPhase,
 } from '../types/domino';
 
 export interface CameraUpdateState {
@@ -30,6 +32,7 @@ export class CameraDirector {
   private course: CourseDefinition;
 
   private mode: CameraMode = 'tv';
+  private settings: CameraSettings = { ...DEFAULT_CAMERA_SETTINGS };
   private activeCue: CameraCue | null = null;
   private slowMoRemaining = 0;
   private slowMoScale = 1;
@@ -78,12 +81,17 @@ export class CameraDirector {
         first.position[1] + 0.65,
         first.position[2] + fz * 1.6
       );
+      this.applySettingsTransform();
       this.camera.position.copy(this.desiredPos);
       this.currentLookAt.copy(this.desiredLookAt);
       this.controls.target.copy(this.currentLookAt);
       this.camera.lookAt(this.currentLookAt);
       this.initialized = true;
     }
+  }
+
+  public setSettings(settings: CameraSettings): void {
+    this.settings = { ...settings };
   }
 
   public setMode(mode: CameraMode): void {
@@ -107,7 +115,9 @@ export class CameraDirector {
   }
 
   public getTimeScale(): number {
-    return this.slowMoRemaining > 0 ? this.slowMoScale : 1;
+    return this.settings.autoSlowMo && this.slowMoRemaining > 0
+      ? this.slowMoScale
+      : 1;
   }
 
   public update(dt: number, state: CameraUpdateState): void {
@@ -121,6 +131,12 @@ export class CameraDirector {
       }
     }
 
+    const fovAlpha = 1 - Math.exp(-6 * safeDt);
+    if (Math.abs(this.camera.fov - this.settings.fov) > 0.01) {
+      this.camera.fov += (this.settings.fov - this.camera.fov) * fovAlpha;
+      this.camera.updateProjectionMatrix();
+    }
+
     // Free user Orbit mode: never fight OrbitControls
     if (this.mode === 'orbit') {
       this.controls.enabled = true;
@@ -131,7 +147,7 @@ export class CameraDirector {
 
     this.controls.enabled = false;
 
-    const yawAlpha = 1 - Math.exp(-2.4 * safeDt);
+    const yawAlpha = 1 - Math.exp(-2.4 * this.settings.smoothness * safeDt);
     this.smoothedYaw = lerpAngle(this.smoothedYaw, state.frontYaw, yawAlpha);
 
     let dampingLambda = 4.2;
@@ -171,6 +187,7 @@ export class CameraDirector {
         focusZ + Math.sin(sweepAngle) * span * 0.65
       );
       this.desiredLookAt.set(focusX, 0.5, focusZ);
+      this.applySettingsTransform();
       dampingLambda = 2.0;
     } else if (this.mode === 'overhead') {
       const { minX, maxX, minZ, maxZ } = this.course.bounds;
@@ -181,6 +198,7 @@ export class CameraDirector {
 
       this.desiredPos.set(cx, height, cz + span * 0.22);
       this.desiredLookAt.set(cx, 0, cz);
+      this.applySettingsTransform();
       dampingLambda = 3.2;
     } else if (state.phase === 'ready') {
       const first = this.course.dominoes[0];
@@ -198,27 +216,54 @@ export class CameraDirector {
         p[2] - fz * 4.2 + rz * (2.4 + sway)
       );
       this.desiredLookAt.set(p[0] + fx * 1.6, p[1] + 0.65, p[2] + fz * 1.6);
+      this.applySettingsTransform();
       dampingLambda = 4.0;
     } else if (this.mode === 'drone') {
       this.computeChasePose(state.frontPosition, [3.2, 5.6, -9.2], [0, 0.6, 2.4]);
+      this.applySettingsTransform();
       dampingLambda = 4.5;
     } else {
       // 'tv' mode
       dampingLambda = this.computeTvCuePose(state.frontPosition);
+      this.applySettingsTransform();
     }
 
+    const effectiveLambda = dampingLambda * this.settings.smoothness;
     if (!this.initialized) {
       this.camera.position.copy(this.desiredPos);
       this.currentLookAt.copy(this.desiredLookAt);
       this.initialized = true;
     } else {
-      const alpha = 1 - Math.exp(-dampingLambda * safeDt);
+      const alpha = 1 - Math.exp(-effectiveLambda * safeDt);
       this.camera.position.lerp(this.desiredPos, alpha);
       this.currentLookAt.lerp(this.desiredLookAt, Math.min(1, alpha * 1.25));
     }
 
     this.controls.target.copy(this.currentLookAt);
     this.camera.lookAt(this.currentLookAt);
+  }
+
+  private applySettingsTransform(): void {
+    let relX = this.desiredPos.x - this.desiredLookAt.x;
+    let relY = this.desiredPos.y - this.desiredLookAt.y;
+    let relZ = this.desiredPos.z - this.desiredLookAt.z;
+
+    relX *= this.settings.distance;
+    relZ *= this.settings.distance;
+    relY *= this.settings.height;
+
+    const rad = (this.settings.angleOffsetDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const rx = relX * cos + relZ * sin;
+    const rz = -relX * sin + relZ * cos;
+
+    const minY = Math.max(0.85, this.desiredLookAt.y + 0.35);
+    this.desiredPos.set(
+      this.desiredLookAt.x + rx,
+      Math.max(minY, this.desiredLookAt.y + relY),
+      this.desiredLookAt.z + rz
+    );
   }
 
   private computeChasePose(

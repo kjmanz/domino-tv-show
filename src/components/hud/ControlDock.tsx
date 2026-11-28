@@ -1,51 +1,149 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
-  Camera,
-  ChevronUp,
   Eye,
   EyeOff,
-  Flag,
-  Hand,
   Music,
   Pause,
   Play,
   RotateCcw,
-  Sparkles,
-  Tv,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
-  Zap,
 } from 'lucide-react';
-import { COURSE_PRESETS } from '../../course';
 import { useBroadcastStore } from '../../store/useBroadcastStore';
-import type { AudioMode, CameraMode } from '../../types/domino';
-import {
-  formatNumber,
-  formatProgressPercent,
-  formatZoneTitle,
-} from './formatters';
+import type { AudioMode, CameraMode, CameraSettings } from '../../types/domino';
+import { formatProgressPercent, formatZoneTitle } from './formatters';
 
-const CAMERA_OPTIONS: Array<{
-  mode: CameraMode;
-  label: string;
-  keyHint: string;
-}> = [
-  { mode: 'tv', label: 'TV中継', keyHint: '1' },
-  { mode: 'drone', label: '追従', keyHint: '2' },
-  { mode: 'overhead', label: '俯瞰', keyHint: '3' },
-  { mode: 'orbit', label: '自由', keyHint: '4' },
+const CAMERA_OPTIONS: Array<{ mode: CameraMode; label: string }> = [
+  { mode: 'tv', label: 'おまかせ' },
+  { mode: 'drone', label: '追従' },
+  { mode: 'overhead', label: '俯瞰' },
+  { mode: 'orbit', label: '自由' },
 ];
 
-const SPEED_OPTIONS: Array<0.25 | 1 | 2> = [0.25, 1, 2];
+const SPEED_PRESETS = [0.5, 1, 2, 4] as const;
 
 const AUDIO_CYCLE: Record<
   AudioMode,
   { next: AudioMode; label: string }
 > = {
-  full: { next: 'domino_only', label: 'フル音声' },
-  domino_only: { next: 'mute', label: 'ドミノ音のみ' },
-  mute: { next: 'full', label: 'ミュート' },
+  domino_only: { next: 'full', label: 'ドミノ音' },
+  full: { next: 'mute', label: 'BGM+音' },
+  mute: { next: 'domino_only', label: '消音' },
 };
+
+const ANGLE_PRESETS: Array<{
+  label: string;
+  patch: Partial<CameraSettings>;
+}> = [
+  {
+    label: '標準',
+    patch: {
+      distance: 1.0,
+      height: 1.0,
+      angleOffsetDeg: 0,
+      fov: 48,
+      smoothness: 1.0,
+    },
+  },
+  {
+    label: 'ローアングル',
+    patch: {
+      distance: 0.6,
+      height: 0.45,
+      angleOffsetDeg: 18,
+      fov: 60,
+      smoothness: 1.2,
+    },
+  },
+  {
+    label: '正面',
+    patch: {
+      distance: 0.85,
+      height: 0.7,
+      angleOffsetDeg: 175,
+      fov: 54,
+      smoothness: 1.1,
+    },
+  },
+  {
+    label: '横追跡',
+    patch: {
+      distance: 0.95,
+      height: 0.85,
+      angleOffsetDeg: 90,
+      fov: 50,
+      smoothness: 1.0,
+    },
+  },
+  {
+    label: 'ワイド',
+    patch: {
+      distance: 1.8,
+      height: 1.85,
+      angleOffsetDeg: -25,
+      fov: 54,
+      smoothness: 0.8,
+    },
+  },
+];
+
+type NumericCameraKey =
+  | 'distance'
+  | 'height'
+  | 'angleOffsetDeg'
+  | 'fov'
+  | 'smoothness';
+
+const CAMERA_SLIDERS: Array<{
+  key: NumericCameraKey;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  format: (v: number) => string;
+}> = [
+  {
+    key: 'distance',
+    label: '距離',
+    min: 0.45,
+    max: 2.4,
+    step: 0.05,
+    format: (v) => `${v.toFixed(2)}x`,
+  },
+  {
+    key: 'height',
+    label: '高さ',
+    min: 0.35,
+    max: 2.4,
+    step: 0.05,
+    format: (v) => `${v.toFixed(2)}x`,
+  },
+  {
+    key: 'angleOffsetDeg',
+    label: '角度',
+    min: -180,
+    max: 180,
+    step: 5,
+    format: (v) => `${Math.round(v)}°`,
+  },
+  {
+    key: 'fov',
+    label: '画角 (FOV)',
+    min: 32,
+    max: 72,
+    step: 1,
+    format: (v) => `${Math.round(v)}°`,
+  },
+  {
+    key: 'smoothness',
+    label: '追従スピード',
+    min: 0.3,
+    max: 2.5,
+    step: 0.1,
+    format: (v) => `${v.toFixed(1)}x`,
+  },
+];
 
 export function ControlDock() {
   const hudVisible = useBroadcastStore((s) => s.hudVisible);
@@ -54,65 +152,39 @@ export function ControlDock() {
   const setPhase = useBroadcastStore((s) => s.setPhase);
   const cameraMode = useBroadcastStore((s) => s.cameraMode);
   const setCameraMode = useBroadcastStore((s) => s.setCameraMode);
-  const showMode = useBroadcastStore((s) => s.showMode);
-  const setShowMode = useBroadcastStore((s) => s.setShowMode);
+  const cameraSettings = useBroadcastStore((s) => s.cameraSettings);
+  const updateCameraSettings = useBroadcastStore((s) => s.updateCameraSettings);
+  const resetCameraSettings = useBroadcastStore((s) => s.resetCameraSettings);
   const audioMode = useBroadcastStore((s) => s.audioMode);
   const setAudioMode = useBroadcastStore((s) => s.setAudioMode);
   const playbackSpeed = useBroadcastStore((s) => s.playbackSpeed);
   const setPlaybackSpeed = useBroadcastStore((s) => s.setPlaybackSpeed);
-  const courseId = useBroadcastStore((s) => s.courseId);
-  const courseTitle = useBroadcastStore((s) => s.courseTitle);
-  const selectCourse = useBroadcastStore((s) => s.selectCourse);
   const zones = useBroadcastStore((s) => s.zones);
   const currentZone = useBroadcastStore((s) => s.currentZone);
   const fallenCount = useBroadcastStore((s) => s.fallenCount);
   const totalCount = useBroadcastStore((s) => s.totalCount);
   const handlers = useBroadcastStore((s) => s.handlers);
 
-  const [courseMenuOpen, setCourseMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!courseMenuOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(event.target as Node)
-      ) {
-        setCourseMenuOpen(false);
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setCourseMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', handleOutsideClick);
-    window.addEventListener('keydown', handleEscape);
-    return () => {
-      window.removeEventListener('mousedown', handleOutsideClick);
-      window.removeEventListener('keydown', handleEscape);
-    };
-  }, [courseMenuOpen]);
+  const [tuningOpen, setTuningOpen] = useState(false);
 
   if (!hudVisible) {
     return (
-      <div className="pointer-events-none fixed right-4 bottom-4 z-30">
+      <div className="pointer-events-none fixed right-3 bottom-3 z-30">
         <button
           type="button"
           onClick={() => toggleHud(true)}
-          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/75 px-3 py-1.5 text-xs font-bold text-slate-200 opacity-20 shadow-lg backdrop-blur-md transition-opacity duration-200 hover:opacity-100 focus:opacity-100"
-          title="HUDを表示 (H)"
+          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/70 px-3 py-1.5 text-xs font-medium text-slate-200 opacity-15 shadow-lg backdrop-blur-md transition-opacity duration-200 hover:opacity-100 focus:opacity-100"
+          title="UI表示 (H)"
         >
-          <Eye className="h-3.5 w-3.5 text-amber-300" />
-          HUDを表示 (H)
+          <Eye className="h-3.5 w-3.5" />
+          UI表示 (H)
         </button>
       </div>
     );
   }
 
   const progressPct = formatProgressPercent(fallenCount, totalCount);
-  const currentAudioMeta = AUDIO_CYCLE[audioMode];
+  const audioMeta = AUDIO_CYCLE[audioMode];
 
   const handlePlayPause = () => {
     if (phase === 'running') {
@@ -129,27 +201,116 @@ export function ControlDock() {
   };
 
   return (
-    <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2 pb-2 sm:px-4 sm:pb-3">
-      <div className="pointer-events-auto mx-auto flex max-w-6xl flex-col gap-2 rounded-2xl border border-white/15 bg-slate-950/85 px-3 py-2.5 shadow-[0_10px_40px_rgba(0,0,0,0.8)] backdrop-blur-md sm:px-4">
-        {/* Interactive Progress Bar + Zone 1-6 Chapter Markers */}
-        <div className="flex items-center gap-3">
-          <span className="shrink-0 text-[11px] font-bold tracking-wider text-slate-400">
-            進行
-          </span>
-          <div className="relative flex h-5 flex-1 items-center">
-            {/* Track */}
-            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800 ring-1 ring-white/10">
+    <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2 pb-2.5 sm:px-4 sm:pb-3.5">
+      <div className="relative mx-auto max-w-5xl">
+        {/* Camera Work Tuning Floating Panel (anchored bottom-right above dock) */}
+        {tuningOpen && (
+          <div className="pointer-events-auto absolute right-0 bottom-full mb-2.5 w-72 rounded-2xl border border-white/12 bg-slate-950/80 p-3.5 shadow-2xl backdrop-blur-md sm:w-80">
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-xs font-semibold text-white">
+                カメラ調整
+              </span>
+              <button
+                type="button"
+                onClick={resetCameraSettings}
+                className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                リセット
+              </button>
+            </div>
+
+            {/* One-click angle presets */}
+            <div className="mb-3 flex flex-wrap gap-1">
+              {ANGLE_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => updateCameraSettings(preset.patch)}
+                  className="cursor-pointer rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-white/25 hover:bg-white/15 hover:text-white"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Live sliders */}
+            <div className="flex flex-col gap-2">
+              {CAMERA_SLIDERS.map((slider) => {
+                const value = cameraSettings[slider.key];
+                return (
+                  <label key={slider.key} className="flex flex-col gap-0.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300">{slider.label}</span>
+                      <span className="tabular-nums font-medium text-white">
+                        {slider.format(value)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={slider.min}
+                      max={slider.max}
+                      step={slider.step}
+                      value={value}
+                      onChange={(e) =>
+                        updateCameraSettings({
+                          [slider.key]: Number(e.target.value),
+                        })
+                      }
+                      className="h-1.5 w-full cursor-pointer accent-amber-300"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+
+            {/* Auto Slow-Mo toggle */}
+            <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5">
+              <span className="text-[11px] font-medium text-slate-200">
+                自動スロー
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={cameraSettings.autoSlowMo}
+                onClick={() =>
+                  updateCameraSettings({
+                    autoSlowMo: !cameraSettings.autoSlowMo,
+                  })
+                }
+                className={`relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full transition-colors ${
+                  cameraSettings.autoSlowMo ? 'bg-amber-400' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-slate-950 transition-transform ${
+                    cameraSettings.autoSlowMo
+                      ? 'translate-x-4.5'
+                      : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Main Floating Dock */}
+        <div className="pointer-events-auto flex flex-col gap-2 rounded-2xl border border-white/12 bg-slate-950/75 px-3 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-md sm:px-4">
+          {/* Slim Progress Bar with clickable Zone 1-6 dots */}
+          <div className="relative flex h-4 items-center">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-300 transition-[width] duration-150"
+                className="h-full rounded-full bg-amber-300/90 transition-[width] duration-150"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
 
-            {/* Chapter Markers */}
             {zones.map((zone, idx) => {
               const ratio =
                 totalCount > 0
-                  ? Math.min(0.96, Math.max(0.02, zone.startDominoId / totalCount))
+                  ? Math.min(
+                      0.96,
+                      Math.max(0.02, zone.startDominoId / totalCount)
+                    )
                   : zones.length > 1
                     ? (idx / zones.length) * 0.92 + 0.02
                     : 0.02;
@@ -163,254 +324,147 @@ export function ControlDock() {
                   type="button"
                   onClick={() => handlers?.jumpToZone(zone.id)}
                   style={{ left: `${ratio * 100}%` }}
-                  className={`group absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border px-1.5 py-0.5 text-[10px] font-black leading-none transition-transform hover:z-20 hover:scale-110 ${
+                  className={`group absolute top-1/2 flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-[9px] font-bold transition-transform hover:z-20 hover:scale-125 ${
                     isActive
-                      ? 'z-10 border-yellow-200 bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.9)]'
+                      ? 'z-10 bg-amber-300 text-slate-950 shadow-[0_0_8px_rgba(252,211,77,0.8)]'
                       : isCleared
-                        ? 'border-emerald-300/70 bg-emerald-500 text-slate-950'
-                        : 'border-slate-500 bg-slate-900 text-slate-200 hover:border-amber-300'
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'border border-white/30 bg-slate-900 text-slate-200 hover:border-white/70'
                   }`}
                 >
-                  Z{zone.index}
-                  {/* Hover Tooltip */}
-                  <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border border-amber-400/40 bg-slate-950/95 px-2.5 py-1 text-left text-[11px] font-bold text-white shadow-xl group-hover:block">
-                    <span className="text-amber-300">第{zone.index}関門:</span>{' '}
+                  {zone.index}
+                  <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/15 bg-slate-950/90 px-2 py-1 text-[11px] font-medium text-white shadow-lg group-hover:block">
                     {formatZoneTitle(zone.name)}
-                    <span className="block text-[10px] font-normal text-slate-400">
-                      クリックでジャンプ
-                    </span>
                   </span>
                 </button>
               );
             })}
           </div>
-          <span className="font-digital tabular-nums w-10 shrink-0 text-right text-xs font-bold text-amber-300">
-            {progressPct}%
-          </span>
-        </div>
 
-        {/* Main Control Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Left: Play/Pause, Reset, Speed */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handlePlayPause}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black transition ${
-                phase === 'running'
-                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                  : phase === 'happening_stopped'
-                    ? 'bg-red-600 text-white hover:bg-red-500'
-                    : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-              }`}
-            >
-              {phase === 'running' ? (
-                <>
-                  <Pause className="h-3.5 w-3.5" />
-                  一時停止
-                </>
-              ) : phase === 'happening_stopped' ? (
-                <>
-                  <Hand className="h-3.5 w-3.5" />
-                  押し直す
-                </>
-              ) : phase === 'paused' ? (
-                <>
-                  <Play className="h-3.5 w-3.5" />
-                  再開
-                </>
-              ) : phase === 'completed' ? (
-                <>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  再スタート
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5" />
-                  スタート
-                </>
-              )}
-            </button>
+          {/* Main Controls Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* a. Playback */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handlePlayPause}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white text-slate-950 transition hover:bg-amber-200"
+                title={phase === 'running' ? '一時停止' : '再生'}
+              >
+                {phase === 'running' ? (
+                  <Pause className="h-3.5 w-3.5 fill-current" />
+                ) : (
+                  <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => handlers?.resetCourse()}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-xs font-bold text-slate-200 transition hover:border-white/30 hover:bg-slate-800"
-              title="最初からリセット"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">リセット</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => handlers?.resetCourse()}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/15 hover:text-white"
+                title="最初からリセット"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
-            <div className="flex items-center rounded-lg border border-white/10 bg-slate-900/80 p-0.5">
-              {SPEED_OPTIONS.map((speed) => {
-                const active = playbackSpeed === speed;
+            {/* b. Speed adjustment */}
+            <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-2.5 py-1">
+              <span className="tabular-nums w-8 text-[11px] font-semibold text-amber-300">
+                {playbackSpeed.toFixed(1)}x
+              </span>
+              <input
+                type="range"
+                min={0.2}
+                max={4.0}
+                step={0.1}
+                value={playbackSpeed}
+                onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
+                className="h-1 w-16 cursor-pointer accent-amber-300 sm:w-20"
+                aria-label="再生速度"
+              />
+              <div className="hidden items-center gap-0.5 sm:flex">
+                {SPEED_PRESETS.map((speed) => {
+                  const active = Math.abs(playbackSpeed - speed) < 0.05;
+                  return (
+                    <button
+                      key={speed}
+                      type="button"
+                      onClick={() => setPlaybackSpeed(speed)}
+                      className={`tabular-nums cursor-pointer rounded-full px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                        active
+                          ? 'bg-amber-300 text-slate-950'
+                          : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {speed}x
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* c. Camera mode pills */}
+            <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-white/5 p-0.5">
+              {CAMERA_OPTIONS.map((opt) => {
+                const active = cameraMode === opt.mode;
                 return (
                   <button
-                    key={speed}
+                    key={opt.mode}
                     type="button"
-                    onClick={() => setPlaybackSpeed(speed)}
-                    className={`font-digital cursor-pointer rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                    onClick={() => setCameraMode(opt.mode)}
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                       active
-                        ? 'bg-amber-400 text-slate-950'
+                        ? 'bg-white text-slate-950'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    {speed}x
+                    {opt.label}
                   </button>
                 );
               })}
             </div>
-          </div>
 
-          {/* Center: Camera Modes */}
-          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-slate-900/80 p-0.5">
-            <Camera className="ml-1.5 hidden h-3.5 w-3.5 text-sky-400 md:block" />
-            {CAMERA_OPTIONS.map((opt) => {
-              const active = cameraMode === opt.mode;
-              return (
-                <button
-                  key={opt.mode}
-                  type="button"
-                  onClick={() => setCameraMode(opt.mode)}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
-                    active
-                      ? 'bg-sky-500 text-slate-950 shadow-sm'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span
-                    className={`rounded px-1 text-[9px] font-black ${
-                      active
-                        ? 'bg-slate-950/20 text-slate-950'
-                        : 'bg-white/10 text-slate-400'
-                    }`}
-                  >
-                    {opt.keyHint}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right: Show Mode, Audio Mode, Course Selector, HUD Hide */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* Show Mode Toggle */}
-            <button
-              type="button"
-              onClick={() =>
-                setShowMode(showMode === 'perfect' ? 'happening' : 'perfect')
-              }
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                showMode === 'perfect'
-                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                  : 'border-orange-400/50 bg-orange-500/20 text-orange-200 hover:bg-orange-500/30'
-              }`}
-              title="番組モード切替"
-            >
-              {showMode === 'perfect' ? (
-                <>
-                  <Sparkles className="h-3.5 w-3.5" />
-                  パーフェクト
-                </>
-              ) : (
-                <>
-                  <Zap className="h-3.5 w-3.5 text-orange-400" />
-                  ハプニング
-                </>
-              )}
-            </button>
-
-            {/* Audio Mode Cycler */}
-            <button
-              type="button"
-              onClick={() => setAudioMode(currentAudioMeta.next)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition hover:border-white/30 hover:bg-slate-800"
-              title="音声モード切替"
-            >
-              {audioMode === 'full' ? (
-                <Volume2 className="h-3.5 w-3.5 text-sky-400" />
-              ) : audioMode === 'domino_only' ? (
-                <Music className="h-3.5 w-3.5 text-amber-300" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5 text-slate-500" />
-              )}
-              <span className="hidden md:inline">{currentAudioMeta.label}</span>
-            </button>
-
-            {/* Course Preset Selector Popover */}
-            <div ref={menuRef} className="relative">
+            {/* d & e. Camera tuning + Audio + UI Hide */}
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setCourseMenuOpen((open) => !open)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 transition hover:bg-amber-500/20"
+                onClick={() => setTuningOpen((open) => !open)}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  tuningOpen
+                    ? 'border-amber-300/70 bg-amber-300/20 text-amber-200'
+                    : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/15 hover:text-white'
+                }`}
               >
-                <Tv className="h-3.5 w-3.5 text-amber-400" />
-                <span className="max-w-[9rem] truncate">{courseTitle}</span>
-                <ChevronUp
-                  className={`h-3.5 w-3.5 transition-transform ${
-                    courseMenuOpen ? 'rotate-180' : ''
-                  }`}
-                />
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>カメラ調整</span>
               </button>
 
-              {courseMenuOpen && (
-                <div className="absolute right-0 bottom-full z-40 mb-2 w-72 rounded-xl border border-amber-400/40 bg-slate-950/95 p-2 shadow-2xl backdrop-blur-md">
-                  <div className="mb-1.5 flex items-center gap-1.5 px-2 py-1 text-[11px] font-black tracking-wider text-amber-300">
-                    <Flag className="h-3.5 w-3.5" />
-                    放送コースを選択
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    {COURSE_PRESETS.map((preset) => {
-                      const selected = preset.id === courseId;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => {
-                            selectCourse(preset.id);
-                            setCourseMenuOpen(false);
-                          }}
-                          className={`flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-2 text-left transition ${
-                            selected
-                              ? 'border-amber-400 bg-amber-400/15'
-                              : 'border-white/5 bg-slate-900/70 hover:border-white/20 hover:bg-slate-800/80'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-black text-white">
-                              {preset.title}
-                            </span>
-                            <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                              {preset.badge}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-slate-300">
-                            {preset.subtitle}
-                          </span>
-                          <span className="font-digital text-[10px] text-slate-400">
-                            約 {formatNumber(preset.approxDominoes)} 枚 / 約{' '}
-                            {Math.round(preset.estimatedDurationSec / 60 * 10) / 10}分
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
+              <button
+                type="button"
+                onClick={() => setAudioMode(audioMeta.next)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/15 hover:text-white"
+                title={`音声: ${audioMeta.label}`}
+              >
+                {audioMode === 'full' ? (
+                  <Volume2 className="h-3.5 w-3.5 text-sky-300" />
+                ) : audioMode === 'domino_only' ? (
+                  <Music className="h-3.5 w-3.5 text-amber-300" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+                )}
+                <span className="hidden md:inline">{audioMeta.label}</span>
+              </button>
 
-            {/* Hide HUD Button */}
-            <button
-              type="button"
-              onClick={() => toggleHud(false)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 transition hover:border-white/30 hover:text-white"
-              title="HUDを非表示 (H)"
-            >
-              <EyeOff className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">HUD非表示 (H)</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => toggleHud(false)}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/15 hover:text-white"
+                title="UIを隠す (H)"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

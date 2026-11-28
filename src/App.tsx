@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { DominoCanvas } from './components/scene/DominoCanvas';
 import {
   BroadcastHud,
-  CommentaryBar,
   ControlDock,
   ResultModal,
   StartOverlay,
@@ -67,6 +66,15 @@ export default function App() {
         case 'H':
           state.toggleHud();
           break;
+        case '-':
+        case '[':
+          state.setPlaybackSpeed(Number((state.playbackSpeed - 0.25).toFixed(2)));
+          break;
+        case '+':
+        case '=':
+        case ']':
+          state.setPlaybackSpeed(Number((state.playbackSpeed + 0.25).toFixed(2)));
+          break;
       }
     };
 
@@ -81,7 +89,6 @@ export default function App() {
       <DominoCanvas />
       <BroadcastHud />
       <StartOverlay />
-      <CommentaryBar />
       <ControlDock />
       <ResultModal />
     </main>

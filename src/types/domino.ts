@@ -170,3 +170,27 @@ export interface EngineCommandHandlers {
   resetCourse: () => void;
   setCourse: (courseId: string) => void;
 }
+
+export interface CameraSettings {
+  /** Distance multiplier from active front/target (0.45..2.4, default 1.0) */
+  distance: number;
+  /** Height multiplier (0.35..2.4, default 1.0) */
+  height: number;
+  /** Horizontal orbit angle offset around front in degrees (-180..180, default 0) */
+  angleOffsetDeg: number;
+  /** Perspective camera FOV in degrees (32..72, default 48) */
+  fov: number;
+  /** Camera follow responsiveness multiplier (0.3..2.5, default 1.0) */
+  smoothness: number;
+  /** Whether dramatic slow-motion triggers automatically at highlights */
+  autoSlowMo: boolean;
+}
+
+export const DEFAULT_CAMERA_SETTINGS: CameraSettings = {
+  distance: 1.0,
+  height: 1.0,
+  angleOffsetDeg: 0,
+  fov: 48,
+  smoothness: 1.0,
+  autoSlowMo: true,
+};
