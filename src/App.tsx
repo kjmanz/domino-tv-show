@@ -1,22 +1,89 @@
+import { useEffect } from 'react';
+import { DominoCanvas } from './components/scene/DominoCanvas';
+import {
+  BroadcastHud,
+  CommentaryBar,
+  ControlDock,
+  ResultModal,
+  StartOverlay,
+} from './components/hud';
 import { useBroadcastStore } from './store/useBroadcastStore';
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target.isContentEditable
+  );
+}
+
 export default function App() {
-  const courseTitle = useBroadcastStore((s) => s.courseTitle);
-  const phase = useBroadcastStore((s) => s.phase);
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+
+      const state = useBroadcastStore.getState();
+
+      switch (event.key) {
+        case '1':
+          state.setCameraMode('tv');
+          break;
+        case '2':
+          state.setCameraMode('drone');
+          break;
+        case '3':
+          state.setCameraMode('overhead');
+          break;
+        case '4':
+          state.setCameraMode('orbit');
+          break;
+        case ' ':
+          event.preventDefault();
+          if (state.phase === 'ready') {
+            state.handlers?.pushFirst(1);
+          } else if (state.phase === 'happening_stopped') {
+            state.handlers?.rescueHappening();
+          } else if (state.phase === 'running') {
+            state.setPhase('paused');
+          } else if (state.phase === 'paused') {
+            state.setPhase('running');
+          }
+          break;
+        case 'r':
+        case 'R':
+          state.handlers?.resetCourse();
+          break;
+        case 'h':
+        case 'H':
+          state.toggleHud();
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   return (
-    <main className="flex h-full w-full flex-col items-center justify-center bg-slate-950 text-slate-100">
-      <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-8 py-6 text-center shadow-2xl">
-        <p className="mb-2 inline-block rounded bg-red-600 px-2.5 py-0.5 text-xs font-black tracking-widest text-white">
-          LIVE
-        </p>
-        <h1 className="telop-outline text-2xl font-black tracking-wide text-white">
-          THE 史上最大ドミノ倒し
-        </h1>
-        <p className="mt-2 text-sm text-slate-300">
-          {courseTitle} / status: <span className="font-digital">{phase}</span>
-        </p>
-      </div>
+    <main className="relative h-full w-full overflow-hidden bg-slate-950">
+      <DominoCanvas />
+      <BroadcastHud />
+      <StartOverlay />
+      <CommentaryBar />
+      <ControlDock />
+      <ResultModal />
     </main>
   );
 }

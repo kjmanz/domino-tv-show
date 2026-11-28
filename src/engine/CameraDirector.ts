@@ -1,0 +1,313 @@
+import * as THREE from 'three';
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type {
+  CameraCue,
+  CameraMode,
+  CourseDefinition,
+  PlaybackPhase,
+} from '../types/domino';
+
+export interface CameraUpdateState {
+  phase: PlaybackPhase;
+  frontPosition: [number, number, number];
+  frontYaw: number;
+  stalledPosition?: [number, number, number];
+}
+
+function lerpAngle(current: number, target: number, alpha: number): number {
+  const diff = Math.atan2(Math.sin(target - current), Math.cos(target - current));
+  return current + diff * alpha;
+}
+
+/**
+ * Automated Japanese TV-special broadcast camera director + OrbitControls bridge.
+ * Supports smooth exponential damping across TV cues, drone chase, wide overhead,
+ * free user orbit, happening close-up, and grand finale sweep.
+ */
+export class CameraDirector {
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly controls: OrbitControls;
+  private course: CourseDefinition;
+
+  private mode: CameraMode = 'tv';
+  private activeCue: CameraCue | null = null;
+  private slowMoRemaining = 0;
+  private slowMoScale = 1;
+
+  private smoothedYaw = 0;
+  private idleClock = 0;
+  private readonly desiredPos = new THREE.Vector3();
+  private readonly desiredLookAt = new THREE.Vector3();
+  private readonly currentLookAt = new THREE.Vector3();
+  private initialized = false;
+
+  constructor(
+    camera: THREE.PerspectiveCamera,
+    controls: OrbitControls,
+    course: CourseDefinition
+  ) {
+    this.camera = camera;
+    this.controls = controls;
+    this.course = course;
+    this.setCourse(course);
+  }
+
+  public setCourse(course: CourseDefinition): void {
+    this.course = course;
+    this.activeCue = null;
+    this.slowMoRemaining = 0;
+    this.slowMoScale = 1;
+    this.initialized = false;
+
+    const first = course.dominoes[0];
+    this.smoothedYaw = first ? first.yaw : 0;
+
+    if (first) {
+      const fx = Math.sin(this.smoothedYaw);
+      const fz = Math.cos(this.smoothedYaw);
+      const rx = Math.cos(this.smoothedYaw);
+      const rz = -Math.sin(this.smoothedYaw);
+
+      this.desiredPos.set(
+        first.position[0] - fx * 4.2 + rx * 2.5,
+        first.position[1] + 2.4,
+        first.position[2] - fz * 4.2 + rz * 2.5
+      );
+      this.desiredLookAt.set(
+        first.position[0] + fx * 1.6,
+        first.position[1] + 0.65,
+        first.position[2] + fz * 1.6
+      );
+      this.camera.position.copy(this.desiredPos);
+      this.currentLookAt.copy(this.desiredLookAt);
+      this.controls.target.copy(this.currentLookAt);
+      this.camera.lookAt(this.currentLookAt);
+      this.initialized = true;
+    }
+  }
+
+  public setMode(mode: CameraMode): void {
+    const prevMode = this.mode;
+    this.mode = mode;
+    if (mode === 'orbit' && prevMode !== 'orbit') {
+      this.controls.enabled = true;
+      this.controls.target.copy(this.currentLookAt);
+      this.controls.update();
+    } else if (mode !== 'orbit') {
+      this.controls.enabled = false;
+    }
+  }
+
+  public onCameraCue(cue: CameraCue): void {
+    this.activeCue = cue;
+    if (cue.mode === 'dramatic_slow') {
+      this.slowMoScale = cue.slowMotionScale ?? 0.28;
+      this.slowMoRemaining = cue.slowMotionDurationSec ?? 3.5;
+    }
+  }
+
+  public getTimeScale(): number {
+    return this.slowMoRemaining > 0 ? this.slowMoScale : 1;
+  }
+
+  public update(dt: number, state: CameraUpdateState): void {
+    const safeDt = Math.min(Math.max(dt, 0), 0.1);
+    this.idleClock += safeDt;
+
+    if (this.slowMoRemaining > 0) {
+      this.slowMoRemaining = Math.max(0, this.slowMoRemaining - safeDt);
+      if (this.slowMoRemaining === 0) {
+        this.slowMoScale = 1;
+      }
+    }
+
+    // Free user Orbit mode: never fight OrbitControls
+    if (this.mode === 'orbit') {
+      this.controls.enabled = true;
+      this.controls.update();
+      this.currentLookAt.copy(this.controls.target);
+      return;
+    }
+
+    this.controls.enabled = false;
+
+    const yawAlpha = 1 - Math.exp(-2.4 * safeDt);
+    this.smoothedYaw = lerpAngle(this.smoothedYaw, state.frontYaw, yawAlpha);
+
+    let dampingLambda = 4.2;
+
+    if (state.phase === 'happening_stopped') {
+      const target = state.stalledPosition ?? state.frontPosition;
+      const fx = Math.sin(this.smoothedYaw);
+      const fz = Math.cos(this.smoothedYaw);
+      const rx = Math.cos(this.smoothedYaw);
+      const rz = -Math.sin(this.smoothedYaw);
+
+      this.desiredPos.set(
+        target[0] + fx * 3.1 + rx * 2.2,
+        target[1] + 2.3,
+        target[2] + fz * 3.1 + rz * 2.2
+      );
+      this.desiredLookAt.set(target[0], target[1] + 0.55, target[2]);
+      dampingLambda = 6.5;
+    } else if (state.phase === 'completed') {
+      const bounds = this.course.bounds;
+      const lastZone = this.course.zones[this.course.zones.length - 1];
+      const focusX = lastZone
+        ? lastZone.startPosition[0]
+        : (bounds.minX + bounds.maxX) * 0.5;
+      const focusZ = lastZone
+        ? lastZone.startPosition[2]
+        : (bounds.minZ + bounds.maxZ) * 0.5;
+      const sweepAngle = this.idleClock * 0.22;
+      const span = Math.max(
+        22,
+        Math.min(48, Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.42)
+      );
+
+      this.desiredPos.set(
+        focusX + Math.cos(sweepAngle) * span * 0.65,
+        span * 0.72,
+        focusZ + Math.sin(sweepAngle) * span * 0.65
+      );
+      this.desiredLookAt.set(focusX, 0.5, focusZ);
+      dampingLambda = 2.0;
+    } else if (this.mode === 'overhead') {
+      const { minX, maxX, minZ, maxZ } = this.course.bounds;
+      const cx = (minX + maxX) * 0.5;
+      const cz = (minZ + maxZ) * 0.5;
+      const span = Math.max(maxX - minX, maxZ - minZ, 26);
+      const height = Math.max(26, Math.min(72, span * 0.92));
+
+      this.desiredPos.set(cx, height, cz + span * 0.22);
+      this.desiredLookAt.set(cx, 0, cz);
+      dampingLambda = 3.2;
+    } else if (state.phase === 'ready') {
+      const first = this.course.dominoes[0];
+      const p = first ? first.position : state.frontPosition;
+      const yaw = first ? first.yaw : this.smoothedYaw;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      const sway = Math.sin(this.idleClock * 0.8) * 0.35;
+
+      this.desiredPos.set(
+        p[0] - fx * 4.2 + rx * (2.4 + sway),
+        p[1] + 2.35,
+        p[2] - fz * 4.2 + rz * (2.4 + sway)
+      );
+      this.desiredLookAt.set(p[0] + fx * 1.6, p[1] + 0.65, p[2] + fz * 1.6);
+      dampingLambda = 4.0;
+    } else if (this.mode === 'drone') {
+      this.computeChasePose(state.frontPosition, [3.2, 5.6, -9.2], [0, 0.6, 2.4]);
+      dampingLambda = 4.5;
+    } else {
+      // 'tv' mode
+      dampingLambda = this.computeTvCuePose(state.frontPosition);
+    }
+
+    if (!this.initialized) {
+      this.camera.position.copy(this.desiredPos);
+      this.currentLookAt.copy(this.desiredLookAt);
+      this.initialized = true;
+    } else {
+      const alpha = 1 - Math.exp(-dampingLambda * safeDt);
+      this.camera.position.lerp(this.desiredPos, alpha);
+      this.currentLookAt.lerp(this.desiredLookAt, Math.min(1, alpha * 1.25));
+    }
+
+    this.controls.target.copy(this.currentLookAt);
+    this.camera.lookAt(this.currentLookAt);
+  }
+
+  private computeChasePose(
+    front: [number, number, number],
+    localOffset: [number, number, number],
+    localLookOffset: [number, number, number]
+  ): void {
+    const fx = Math.sin(this.smoothedYaw);
+    const fz = Math.cos(this.smoothedYaw);
+    const rx = Math.cos(this.smoothedYaw);
+    const rz = -Math.sin(this.smoothedYaw);
+
+    this.desiredPos.set(
+      front[0] + rx * localOffset[0] + fx * localOffset[2],
+      front[1] + localOffset[1],
+      front[2] + rz * localOffset[0] + fz * localOffset[2]
+    );
+    this.desiredLookAt.set(
+      front[0] + rx * localLookOffset[0] + fx * localLookOffset[2],
+      front[1] + localLookOffset[1],
+      front[2] + rz * localLookOffset[0] + fz * localLookOffset[2]
+    );
+  }
+
+  private computeTvCuePose(front: [number, number, number]): number {
+    const cue = this.activeCue;
+    if (!cue) {
+      this.computeChasePose(front, [3.0, 4.8, -8.0], [0, 0.55, 2.5]);
+      return 4.2;
+    }
+
+    const lambda = 3.6 / Math.max(0.25, cue.transitionSeconds);
+
+    if (cue.mode === 'fixed') {
+      if (cue.position) {
+        this.desiredPos.set(cue.position[0], cue.position[1], cue.position[2]);
+      } else {
+        const off = cue.offset ?? [6, 5.5, 6];
+        this.desiredPos.set(front[0] + off[0], front[1] + off[1], front[2] + off[2]);
+      }
+
+      if (cue.lookAt) {
+        this.desiredLookAt.set(cue.lookAt[0], cue.lookAt[1], cue.lookAt[2]);
+      } else {
+        const lo = cue.lookAtOffset ?? [0, 0.5, 0];
+        this.desiredLookAt.set(front[0] + lo[0], front[1] + lo[1], front[2] + lo[2]);
+      }
+      return lambda;
+    }
+
+    if (cue.mode === 'overhead') {
+      const look = cue.lookAt ?? front;
+      if (cue.position) {
+        this.desiredPos.set(cue.position[0], cue.position[1], cue.position[2]);
+      } else {
+        const off = cue.offset ?? [0, 28, 12];
+        this.desiredPos.set(look[0] + off[0], look[1] + off[1], look[2] + off[2]);
+      }
+      const lo = cue.lookAtOffset ?? [0, 0, 0];
+      this.desiredLookAt.set(look[0] + lo[0], look[1] + lo[1], look[2] + lo[2]);
+      return lambda;
+    }
+
+    if (cue.mode === 'dramatic_slow') {
+      if (cue.position) {
+        this.desiredPos.set(cue.position[0], cue.position[1], cue.position[2]);
+      } else {
+        const off = cue.offset ?? [4.2, 3.6, 5.2];
+        this.desiredPos.set(front[0] + off[0], front[1] + off[1], front[2] + off[2]);
+      }
+      if (cue.lookAt) {
+        this.desiredLookAt.set(cue.lookAt[0], cue.lookAt[1], cue.lookAt[2]);
+      } else {
+        const lo = cue.lookAtOffset ?? [0, 0.75, 0];
+        this.desiredLookAt.set(front[0] + lo[0], front[1] + lo[1], front[2] + lo[2]);
+      }
+      return Math.max(4.5, lambda);
+    }
+
+    // 'chase'
+    if (cue.position) {
+      this.desiredPos.set(cue.position[0], cue.position[1], cue.position[2]);
+      const look = cue.lookAt ?? front;
+      this.desiredLookAt.set(look[0], look[1], look[2]);
+    } else {
+      const off = cue.offset ?? [3.0, 4.8, -8.0];
+      const lo = cue.lookAtOffset ?? [0, 0.55, 2.5];
+      this.computeChasePose(front, off, lo);
+    }
+    return lambda;
+  }
+}

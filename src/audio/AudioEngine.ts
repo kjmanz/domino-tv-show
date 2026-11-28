@@ -1,0 +1,450 @@
+import type { AudioMode } from '../types/domino';
+
+const MAX_CONCURRENT_CLACKS = 20;
+const CLACK_COOLDOWN_MS = 10;
+
+// C major / uplifting TV special progression frequencies (Hz)
+const BGM_CHORDS_NORMAL = [
+  [261.63, 329.63, 392.0, 493.88], // Cmaj7
+  [220.0, 261.63, 329.63, 392.0], // Am7
+  [174.61, 220.0, 261.63, 329.63], // Fmaj7
+  [196.0, 246.94, 293.66, 329.63], // G6
+];
+
+const BGM_CHORDS_FINALE = [
+  [261.63, 329.63, 392.0, 523.25], // C
+  [293.66, 369.99, 440.0, 587.33], // D
+  [329.63, 415.3, 493.88, 659.25], // E
+  [261.63, 329.63, 392.0, 523.25], // C
+];
+
+/**
+ * Pure Web Audio API procedural sound engine for domino clacks, dense cascade
+ * granular waves, TV-special SFX, and subtle synth underscore.
+ */
+export class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private dominoBus: GainNode | null = null;
+  private sfxBgmBus: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
+  // Continuous granular cascade wave nodes
+  private cascadeSource: AudioBufferSourceNode | null = null;
+  private cascadeGain: GainNode | null = null;
+
+  private mode: AudioMode = 'full';
+  private activeVoices = 0;
+  private lastClackMs = 0;
+
+  private bgmPlaying = false;
+  private bgmFinale = false;
+  private bgmTimerId: number | null = null;
+  private bgmStep = 0;
+  private disposed = false;
+
+  public unlock(): void {
+    if (this.disposed) return;
+
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+
+      const ctx = new AudioCtx();
+      this.ctx = ctx;
+
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 6;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.15;
+
+      const master = ctx.createGain();
+      master.gain.value = this.mode === 'mute' ? 0 : 0.9;
+
+      const dominoBus = ctx.createGain();
+      dominoBus.gain.value = 1.0;
+
+      const sfxBgmBus = ctx.createGain();
+      sfxBgmBus.gain.value = this.mode === 'full' ? 1.0 : 0.0;
+
+      dominoBus.connect(master);
+      sfxBgmBus.connect(master);
+      master.connect(compressor);
+      compressor.connect(ctx.destination);
+
+      this.masterGain = master;
+      this.dominoBus = dominoBus;
+      this.sfxBgmBus = sfxBgmBus;
+
+      this.noiseBuffer = this.createNoiseBuffer(ctx, 2.0);
+      this.initCascadeLayer(ctx);
+    }
+
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+
+    if (this.bgmPlaying && this.bgmTimerId === null) {
+      this.startBgmLoop();
+    }
+  }
+
+  public setMode(mode: AudioMode): void {
+    this.mode = mode;
+    if (!this.ctx || !this.masterGain || !this.sfxBgmBus) return;
+
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(mode === 'mute' ? 0 : 0.9, now, 0.03);
+    this.sfxBgmBus.gain.setTargetAtTime(mode === 'full' ? 1.0 : 0.0, now, 0.04);
+  }
+
+  public playDominoClack(distance: number, pan: number): void {
+    if (this.disposed || this.mode === 'mute') return;
+    if (!this.ctx || !this.dominoBus || !this.noiseBuffer) return;
+    if (this.ctx.state !== 'running') return;
+
+    const nowMs = performance.now();
+    if (
+      this.activeVoices >= MAX_CONCURRENT_CLACKS ||
+      nowMs - this.lastClackMs < CLACK_COOLDOWN_MS
+    ) {
+      return;
+    }
+    this.lastClackMs = nowMs;
+    this.activeVoices += 1;
+
+    const now = this.ctx.currentTime;
+    const pitch = 0.92 + Math.random() * 0.16; // ±8% pitch variation
+    const distAtten = Math.max(0.05, Math.min(1, 1 / (1 + Math.max(0, distance) * 0.042)));
+    const level = distAtten * 0.28;
+
+    const panner = this.ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    panner.connect(this.dominoBus);
+
+    // 1) Woody resonant body tap
+    const osc = this.ctx.createOscillator();
+    const oscGain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(920 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(410 * pitch, now + 0.032);
+
+    oscGain.gain.setValueAtTime(0.0001, now);
+    oscGain.gain.linearRampToValueAtTime(level * 0.8, now + 0.002);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+
+    osc.connect(oscGain);
+    oscGain.connect(panner);
+
+    // 2) Crisp woody bandpass noise transient
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 2150 * pitch;
+    filter.Q.value = 3.2;
+
+    const noiseGain = this.ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.0001, now);
+    noiseGain.gain.linearRampToValueAtTime(level * 1.15, now + 0.0015);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(panner);
+
+    const stopTime = now + 0.055;
+    osc.start(now);
+    osc.stop(stopTime);
+    noise.start(now, Math.random() * 1.4, 0.04);
+
+    osc.onended = () => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+      osc.disconnect();
+      oscGain.disconnect();
+      noise.disconnect();
+      filter.disconnect();
+      noiseGain.disconnect();
+      panner.disconnect();
+    };
+  }
+
+  public updateCascadeDensity(activeFallingCount: number): void {
+    if (this.disposed || !this.ctx || !this.cascadeGain) return;
+    if (this.mode === 'mute') {
+      this.cascadeGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+      return;
+    }
+
+    // Smooth granular "ザザザーッ" wave layer during dense sections & murals
+    const normalized = Math.max(0, Math.min(1, (activeFallingCount - 8) / 110));
+    const targetGain = normalized * normalized * 0.16;
+    this.cascadeGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.08);
+  }
+
+  public playPush(): void {
+    if (!this.canPlaySfx()) return;
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.11);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+    osc.connect(gain);
+    gain.connect(this.sfxBgmBus!);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
+
+  public playZoneChime(): void {
+    if (!this.canPlaySfx()) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      this.scheduleTone(freq, i * 0.065, 0.28, 'triangle', 0.11);
+    });
+  }
+
+  public playBallClank(): void {
+    if (!this.canPlaySfx()) return;
+    const partials = [1120, 1690, 2480];
+    partials.forEach((freq, i) => {
+      this.scheduleTone(freq, 0, 0.24 - i * 0.04, 'sine', 0.1 / (i + 1));
+    });
+  }
+
+  public playTowerCrash(): void {
+    if (!this.canPlaySfx() || !this.noiseBuffer) return;
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+
+    // Deep impact thud
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(125, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.35);
+    subGain.gain.setValueAtTime(0.28, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    sub.connect(subGain);
+    subGain.connect(this.sfxBgmBus!);
+    sub.start(now);
+    sub.stop(now + 0.4);
+
+    //Filtered crash burst
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1800, now);
+    filter.frequency.exponentialRampToValueAtTime(320, now + 0.55);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.24, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.sfxBgmBus!);
+    noise.start(now, 0, 0.6);
+
+    // Scattered wooden block clatter
+    for (let i = 0; i < 6; i++) {
+      this.scheduleTone(
+        480 + Math.random() * 620,
+        0.04 + i * 0.055,
+        0.06,
+        'triangle',
+        0.09
+      );
+    }
+  }
+
+  public playHappeningAlarm(): void {
+    if (!this.canPlaySfx()) return;
+    const pattern = [880, 659.25, 880, 659.25];
+    pattern.forEach((freq, i) => {
+      this.scheduleTone(freq, i * 0.11, 0.095, 'sawtooth', 0.08);
+    });
+  }
+
+  public playFanfare(): void {
+    if (!this.canPlaySfx()) return;
+    const fanfare = [
+      { freq: 392.0, delay: 0.0, dur: 0.14 },
+      { freq: 523.25, delay: 0.12, dur: 0.14 },
+      { freq: 659.25, delay: 0.24, dur: 0.14 },
+      { freq: 783.99, delay: 0.38, dur: 0.45 },
+      { freq: 659.25, delay: 0.56, dur: 0.16 },
+      { freq: 1046.5, delay: 0.72, dur: 0.95 },
+    ];
+
+    for (const note of fanfare) {
+      this.scheduleTone(note.freq, note.delay, note.dur, 'triangle', 0.14);
+      this.scheduleTone(note.freq * 0.5, note.delay, note.dur, 'sine', 0.08);
+    }
+  }
+
+  public setBgmPlaying(playing: boolean, finale = false): void {
+    this.bgmPlaying = playing;
+    this.bgmFinale = finale;
+
+    if (!playing) {
+      if (this.bgmTimerId !== null) {
+        window.clearInterval(this.bgmTimerId);
+        this.bgmTimerId = null;
+      }
+      return;
+    }
+
+    if (this.ctx && this.bgmTimerId === null) {
+      this.startBgmLoop();
+    }
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    this.setBgmPlaying(false);
+
+    if (this.cascadeSource) {
+      try {
+        this.cascadeSource.stop();
+      } catch {
+        // Ignore already stopped source
+      }
+      this.cascadeSource.disconnect();
+      this.cascadeSource = null;
+    }
+
+    if (this.ctx) {
+      void this.ctx.close();
+      this.ctx = null;
+    }
+
+    this.masterGain = null;
+    this.dominoBus = null;
+    this.sfxBgmBus = null;
+    this.cascadeGain = null;
+    this.noiseBuffer = null;
+  }
+
+  private canPlaySfx(): boolean {
+    return (
+      !this.disposed &&
+      this.mode === 'full' &&
+      this.ctx !== null &&
+      this.sfxBgmBus !== null &&
+      this.ctx.state === 'running'
+    );
+  }
+
+  private scheduleTone(
+    freq: number,
+    delaySec: number,
+    durationSec: number,
+    type: OscillatorType,
+    volume: number
+  ): void {
+    if (!this.ctx || !this.sfxBgmBus) return;
+    const start = this.ctx.currentTime + delaySec;
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, start);
+
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
+
+    osc.connect(gain);
+    gain.connect(this.sfxBgmBus);
+    osc.start(start);
+    osc.stop(start + durationSec + 0.02);
+  }
+
+  private startBgmLoop(): void {
+    if (this.bgmTimerId !== null) return;
+    const stepMs = 260;
+
+    this.bgmTimerId = window.setInterval(() => {
+      if (!this.bgmPlaying || !this.canPlaySfx()) return;
+
+      const chords = this.bgmFinale ? BGM_CHORDS_FINALE : BGM_CHORDS_NORMAL;
+      const chordIndex = Math.floor(this.bgmStep / 4) % chords.length;
+      const chord = chords[chordIndex];
+      const beatInBar = this.bgmStep % 4;
+
+      // Subtle warm pad on bar downbeat
+      if (beatInBar === 0) {
+        for (let i = 0; i < 3; i++) {
+          this.scheduleTone(chord[i], 0, 1.0, 'sine', 0.018);
+        }
+      }
+
+      // Gentle rhythmic marimba-like arpeggio underscore
+      const arpNote = chord[(beatInBar + (this.bgmFinale ? 1 : 0)) % chord.length];
+      this.scheduleTone(
+        arpNote * (this.bgmFinale ? 2 : 1),
+        0,
+        0.22,
+        'triangle',
+        0.022
+      );
+
+      this.bgmStep = (this.bgmStep + 1) % 64;
+    }, stepMs);
+  }
+
+  private createNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  private initCascadeLayer(ctx: AudioContext): void {
+    if (!this.noiseBuffer || !this.dominoBus) return;
+
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    source.loop = true;
+
+    const band1 = ctx.createBiquadFilter();
+    band1.type = 'bandpass';
+    band1.frequency.value = 1450;
+    band1.Q.value = 1.1;
+
+    const band2 = ctx.createBiquadFilter();
+    band2.type = 'bandpass';
+    band2.frequency.value = 2850;
+    band2.Q.value = 1.5;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    source.connect(band1);
+    source.connect(band2);
+    band1.connect(gain);
+    band2.connect(gain);
+    gain.connect(this.dominoBus);
+
+    source.start();
+    this.cascadeSource = source;
+    this.cascadeGain = gain;
+  }
+}
