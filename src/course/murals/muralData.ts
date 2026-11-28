@@ -102,46 +102,46 @@ function paintLine(
 function createFujiSakuraMural(): MuralMatrix {
   const cols = 64;
   const rows = 44;
-  const grid: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0x3b82f6));
+  const grid: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0x7ea8c9));
 
-  // 1. Crisp blue sky gradient with warm horizon glow
+  // 1. Soft woodblock cerulean-to-ivory sky gradient
   for (let r = 0; r < rows; r++) {
     const t = r / (rows - 1);
     let skyColor: number;
     if (t < 0.45) {
-      skyColor = lerpColor(0x1d4ed8, 0x38bdf8, t / 0.45);
+      skyColor = lerpColor(0x3b6998, 0x7ea8c9, t / 0.45);
     } else if (t < 0.78) {
-      skyColor = lerpColor(0x38bdf8, 0xbae6fd, (t - 0.45) / 0.33);
+      skyColor = lerpColor(0x7ea8c9, 0xdce8f0, (t - 0.45) / 0.33);
     } else {
-      skyColor = lerpColor(0xbae6fd, 0xfef3c7, (t - 0.78) / 0.22);
+      skyColor = lerpColor(0xdce8f0, 0xf5ecd8, (t - 0.78) / 0.22);
     }
     for (let c = 0; c < cols; c++) {
       grid[r][c] = skyColor;
     }
   }
 
-  // 2. Golden rising sun & soft halo
+  // 2. Warm muted vermilion/gold rising sun & soft halo
   const sunX = 50;
   const sunY = 10;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const d = Math.hypot(c - sunX, r - sunY);
       if (d <= 3.6) {
-        grid[r][c] = d <= 2.1 ? 0xfef08a : 0xfacc15;
+        grid[r][c] = d <= 2.1 ? 0xe6b86a : 0xd98a54;
       } else if (d <= 6.2) {
         const glow = 1 - (d - 3.6) / 2.6;
-        grid[r][c] = lerpColor(grid[r][c], 0xfde047, glow * 0.55);
+        grid[r][c] = lerpColor(grid[r][c], 0xe8cc94, glow * 0.5);
       } else if (d <= 12 && r < 24) {
         const angle = Math.atan2(r - sunY, c - sunX);
         const ray = Math.max(0, Math.cos(angle * 8));
         if (ray > 0.78) {
-          grid[r][c] = lerpColor(grid[r][c], 0xfef9c3, 0.32 * (1 - d / 12));
+          grid[r][c] = lerpColor(grid[r][c], 0xf5ecd8, 0.32 * (1 - d / 12));
         }
       }
     }
   }
 
-  // Soft white clouds in upper sky
+  // Soft ivory clouds in upper sky
   const clouds: Array<[number, number, number]> = [
     [13, 7, 2.2],
     [16, 6.5, 2.6],
@@ -151,57 +151,54 @@ function createFujiSakuraMural(): MuralMatrix {
     [45, 6.2, 1.7],
   ];
   for (const [cx, cy, rad] of clouds) {
-    paintDisk(grid, cx, cy, rad, 0xf8fafc);
+    paintDisk(grid, cx, cy, rad, 0xf5f2eb);
   }
 
-  // 3. Iconic Mt. Fuji silhouette (summit row ~12, base row ~34)
+  // 3. Iconic Mt. Fuji silhouette in deep ukiyo-e indigo-slate & warm ivory snow
   const fujiCenter = 35;
   const summitY = 12;
   const baseY = 34;
   for (let r = summitY; r <= baseY; r++) {
     const progress = (r - summitY) / (baseY - summitY);
-    // Concave flared silhouette typical of Mt. Fuji
     const halfWidth = 4.2 + Math.pow(progress, 1.42) * 23.5;
     const leftEdge = fujiCenter - halfWidth;
     const rightEdge = fujiCenter + halfWidth;
 
     for (let c = Math.max(0, Math.floor(leftEdge)); c <= Math.min(cols - 1, Math.ceil(rightEdge)); c++) {
-      // Jagged snowline contour
       const normX = (c - fujiCenter) / Math.max(1, halfWidth);
       const snowLine = 0.34 + 0.08 * Math.sin(normX * Math.PI * 3.2) + 0.04 * Math.cos(normX * 9);
       if (progress <= snowLine) {
-        grid[r][c] = normX < -0.18 ? 0xe2e8f0 : 0xffffff;
+        grid[r][c] = normX < -0.18 ? 0xdce2e8 : 0xf7f4ee;
       } else if (progress <= snowLine + 0.06) {
-        grid[r][c] = normX > 0.15 ? 0x93c5fd : 0x60a5fa;
+        grid[r][c] = normX > 0.15 ? 0x8ea6bf : 0x6f89a6;
       } else {
-        // Sunlit right slope vs deeper indigo left slope
         if (normX > 0.22) {
-          grid[r][c] = lerpColor(0x2563eb, 0x1e40af, progress);
+          grid[r][c] = lerpColor(0x465f82, 0x354b6b, progress);
         } else if (normX < -0.25) {
-          grid[r][c] = lerpColor(0x1e3a8a, 0x172554, progress);
+          grid[r][c] = lerpColor(0x2e4363, 0x22334d, progress);
         } else {
-          grid[r][c] = lerpColor(0x1d4ed8, 0x1e3a8a, progress);
+          grid[r][c] = lerpColor(0x3a5275, 0x2e4363, progress);
         }
       }
     }
   }
 
-  // 4. Lush green foothills & foreground (rows 33..43)
+  // 4. Calm sage & moss green foothills (rows 33..43)
   for (let r = 33; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const hillHeight = 34.5 + 1.4 * Math.sin(c * 0.15) + 0.8 * Math.cos(c * 0.31);
       if (r >= hillHeight) {
         const depth = (r - hillHeight) / (rows - hillHeight);
         const shade = hash2D(c, r, 401);
-        const baseGreen = lerpColor(0x22c55e, 0x15803d, depth);
-        grid[r][c] = shade > 0.72 ? lerpColor(baseGreen, 0x4ade80, 0.35) : baseGreen;
+        const baseGreen = lerpColor(0x7d9687, 0x526b5c, depth);
+        grid[r][c] = shade > 0.72 ? lerpColor(baseGreen, 0x99b0a1, 0.35) : baseGreen;
       }
     }
   }
 
-  // 5. Left and right sakura tree trunks & branches
-  const barkDark = 0x451a03;
-  const barkMid = 0x78350f;
+  // 5. Left and right sakura tree trunks & branches in warm umber
+  const barkDark = 0x4e3529;
+  const barkMid = 0x6e4e3d;
   paintLine(grid, 2, 43, 5, 29, 1.8, barkDark);
   paintLine(grid, 5, 29, 12, 20, 1.3, barkDark);
   paintLine(grid, 12, 20, 21, 13, 0.9, barkMid);
@@ -211,8 +208,8 @@ function createFujiSakuraMural(): MuralMatrix {
   paintLine(grid, 62, 34, 57, 23, 1.2, barkDark);
   paintLine(grid, 57, 23, 49, 17, 0.8, barkMid);
 
-  // 6. Blossom clusters (pink sakura palette)
-  const sakuraPalette = [0xfce7f3, 0xfbcfe8, 0xf9a8d4, 0xf472b6, 0xec4899];
+  // 6. Soft cherry-blossom pink clusters
+  const sakuraPalette = [0xf4e4e7, 0xeed0d7, 0xe8b4be, 0xd996a4, 0xc77d8e];
   const clusters: Array<[number, number, number]> = [
     [4, 15, 3.6],
     [9, 13, 4.0],
@@ -250,9 +247,9 @@ function createFujiSakuraMural(): MuralMatrix {
     for (let c = 0; c < cols; c++) {
       const n = hash2D(c, r, 919);
       if (r < 32 && c > 20 && c < 48 && n > 0.968) {
-        grid[r][c] = n > 0.985 ? 0xfce7f3 : 0xf9a8d4;
+        grid[r][c] = n > 0.985 ? 0xf4e4e7 : 0xe8b4be;
       } else if (r >= 36 && n > 0.92) {
-        grid[r][c] = n > 0.96 ? 0xfbcfe8 : 0xf472b6;
+        grid[r][c] = n > 0.96 ? 0xeed0d7 : 0xd996a4;
       }
     }
   }
@@ -341,7 +338,7 @@ function stampGlyph(
       const c = startCol + gx;
       const r = startRow + gy;
       if (r >= 1 && r < rows - 1 && c >= 1 && c < cols - 1) {
-        grid[r][c] = gy < 4 ? 0xfef08a : fillColor;
+        grid[r][c] = gy < 4 ? 0xf4e8c6 : fillColor;
       }
     }
   }
@@ -368,45 +365,45 @@ function paintFirework(
       }
     }
   }
-  paintDisk(grid, cx, cy, 1.3, 0xffffff);
+  paintDisk(grid, cx, cy, 1.3, 0xf7f4ee);
 }
 
 function createCelebrationMural(): MuralMatrix {
   const cols = 60;
   const rows = 36;
-  const grid: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0x0f172a));
+  const grid: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0x1b263b));
 
-  // 1. Night sky gradient + twinkling stars
+  // 1. Calm deep navy night sky gradient + soft stars
   for (let r = 0; r < rows; r++) {
-    const bg = lerpColor(0x090d1f, 0x1e1b4b, r / (rows - 1));
+    const bg = lerpColor(0x162033, 0x24344d, r / (rows - 1));
     for (let c = 0; c < cols; c++) {
       const star = hash2D(c, r, 521);
       if (star > 0.965) {
-        grid[r][c] = star > 0.988 ? 0xfef08a : 0xe2e8f0;
+        grid[r][c] = star > 0.988 ? 0xe6c88a : 0xdce4ed;
       } else {
         grid[r][c] = bg;
       }
     }
   }
 
-  // 2. Three colorful starburst fireworks
-  paintFirework(grid, 11, 8, 5.5, 0xfef08a, 0xf43f5e);
-  paintFirework(grid, 49, 8, 5.5, 0xa5f3fc, 0x06b6d4);
-  paintFirework(grid, 30, 6, 4.2, 0xfef08a, 0xa855f7);
+  // 2. Three muted gold, dusty coral, sage, and soft sky starburst fireworks
+  paintFirework(grid, 11, 8, 5.5, 0xe6c88a, 0xc97b74);
+  paintFirework(grid, 49, 8, 5.5, 0xb8d4e3, 0x7ea8c9);
+  paintFirework(grid, 30, 6, 4.2, 0xe6c88a, 0x7d9687);
 
-  // 3. Festive dark banner panel behind text for crisp readability
+  // 3. Refined dark slate-navy banner panel with brushed brass border
   for (let r = 13; r <= 27; r++) {
     for (let c = 7; c <= 52; c++) {
       if (r === 13 || r === 27 || c === 7 || c === 52) {
-        grid[r][c] = 0xf59e0b;
+        grid[r][c] = 0xc99c52;
       } else {
-        grid[r][c] = 0x172554;
+        grid[r][c] = 0x1e2c42;
       }
     }
   }
 
-  // 4. Bold kanji "祝 制覇"
-  stampGlyph(grid, GLYPH_IWAI, 10, 15, 0xfacc15, 0x0f172a);
+  // 4. Bold kanji "祝 制覇" in muted gold & warm ivory
+  stampGlyph(grid, GLYPH_IWAI, 10, 15, 0xd4a44c, 0x111927);
   // Decorative diamond divider
   for (const [dc, dr] of [
     [24, 20],
@@ -415,27 +412,27 @@ function createCelebrationMural(): MuralMatrix {
     [24, 19],
     [24, 21],
   ]) {
-    grid[dr][dc] = 0xf472b6;
+    grid[dr][dc] = 0xd996a4;
   }
-  stampGlyph(grid, GLYPH_SEI, 27, 15, 0xffffff, 0x0f172a);
-  stampGlyph(grid, GLYPH_HA, 40, 15, 0xffffff, 0x0f172a);
+  stampGlyph(grid, GLYPH_SEI, 27, 15, 0xf7f4ee, 0x111927);
+  stampGlyph(grid, GLYPH_HA, 40, 15, 0xf7f4ee, 0x111927);
 
-  // 5. Lower festive confetti strip & golden stars
+  // 5. Lower subtle matte confetti accents
   for (let c = 2; c < cols - 2; c++) {
     for (let r = 29; r < rows - 2; r++) {
       const h = hash2D(c, r, 888);
       if (h > 0.84) {
-        grid[r][c] = hslToHex(((c * 23 + r * 47) % 360), 0.9, 0.62);
+        grid[r][c] = hslToHex(((c * 23 + r * 47) % 360), 0.3, 0.66);
       }
     }
   }
 
-  // 6. Rainbow outer border
+  // 6. Serene low-saturation pastel border
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       if (r === 0 || r === rows - 1 || c === 0 || c === cols - 1) {
         const perimeterIdx = c + r * 2;
-        grid[r][c] = hslToHex((perimeterIdx * 8) % 360, 0.92, 0.56);
+        grid[r][c] = hslToHex((perimeterIdx * 8) % 360, 0.3, 0.62);
       }
     }
   }
@@ -446,21 +443,21 @@ function createCelebrationMural(): MuralMatrix {
 function createMiniFujiMural(): MuralMatrix {
   const cols = 30;
   const rows = 20;
-  const grid: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0x3b82f6));
+  const grid: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0x7ea8c9));
 
-  // Sky gradient
+  // Soft ukiyo-e sky gradient
   for (let r = 0; r < rows; r++) {
-    const sky = lerpColor(0x1d4ed8, 0xbae6fd, r / (rows - 1));
+    const sky = lerpColor(0x3b6998, 0xf5ecd8, r / (rows - 1));
     for (let c = 0; c < cols; c++) {
       grid[r][c] = sky;
     }
   }
 
-  // Rising sun
-  paintDisk(grid, 23, 5, 2.3, 0xfacc15);
-  paintDisk(grid, 23, 5, 1.3, 0xfef08a);
+  // Warm muted vermilion/gold rising sun
+  paintDisk(grid, 23, 5, 2.3, 0xd98a54);
+  paintDisk(grid, 23, 5, 1.3, 0xe6b86a);
 
-  // Mt. Fuji
+  // Mt. Fuji in indigo-slate & warm ivory snow
   const center = 15;
   const summitY = 5;
   const baseY = 15;
@@ -469,25 +466,25 @@ function createMiniFujiMural(): MuralMatrix {
     const halfW = 2.0 + Math.pow(p, 1.35) * 11.2;
     for (let c = Math.max(0, Math.floor(center - halfW)); c <= Math.min(cols - 1, Math.ceil(center + halfW)); c++) {
       if (p <= 0.36) {
-        grid[r][c] = 0xffffff;
+        grid[r][c] = 0xf7f4ee;
       } else {
-        grid[r][c] = c < center - 1 ? 0x1e3a8a : 0x2563eb;
+        grid[r][c] = c < center - 1 ? 0x2e4363 : 0x465f82;
       }
     }
   }
 
-  // Green foreground
+  // Soft sage foreground
   for (let r = 15; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      grid[r][c] = r % 2 === 0 ? 0x22c55e : 0x16a34a;
+      grid[r][c] = r % 2 === 0 ? 0x7d9687 : 0x5c7566;
     }
   }
 
-  // Compact sakura cluster on the left
-  paintLine(grid, 1, 19, 4, 11, 0.9, 0x451a03);
-  paintDisk(grid, 4, 9, 2.3, 0xf472b6);
-  paintDisk(grid, 7, 8, 1.9, 0xf9a8d4);
-  paintDisk(grid, 2, 11, 1.7, 0xfbcfe8);
+  // Compact soft sakura cluster on the left
+  paintLine(grid, 1, 19, 4, 11, 0.9, 0x4e3529);
+  paintDisk(grid, 4, 9, 2.3, 0xd996a4);
+  paintDisk(grid, 7, 8, 1.9, 0xe8b4be);
+  paintDisk(grid, 2, 11, 1.7, 0xf4e4e7);
 
   return grid;
 }

@@ -104,24 +104,22 @@ const TOWER_BLOCK_COUNT = 72;
 const CONFETTI_PARTICLE_COUNT = 360;
 
 const TOWER_PALETTE = [
-  0xfacc15, // gold
-  0xef4444, // crimson
-  0x3b82f6, // royal blue
-  0x10b981, // emerald
-  0xf97316, // orange
-  0xf8fafc, // ivory white
+  0xf2ece1,
+  0xdec8a4,
+  0xb8966e,
+  0x7c9687,
+  0x5c728a,
+  0x475569,
 ];
 
 const CONFETTI_PALETTE = [
-  0xfacc15,
-  0xef4444,
-  0x3b82f6,
-  0x10b981,
-  0xec4899,
-  0xa855f7,
-  0xf97316,
-  0x22d3ee,
-  0xffffff,
+  0xe2be72,
+  0xd9928a,
+  0x7aa0b8,
+  0x8db39b,
+  0xe8b8c4,
+  0xf4efe6,
+  0xc9a882,
 ];
 
 function createSeededRng(seed: number): () => number {

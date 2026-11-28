@@ -3,29 +3,39 @@ import {
   CourseBuilder,
   DOMINO_STEP,
   getMuralEntryLead,
-  hslToHex,
   paletteColor,
-  rainbowColor,
+  studioGradientColor,
   type Vec3,
 } from '../generators/segments';
 import { MINI_FUJI_MURAL } from '../murals/muralData';
+
+const ZONE1_PALETTE = [0xf4efe6, 0xe5d9c5, 0x5c728a, 0x7d9687] as const;
+const STUDIO_CONNECTOR_PALETTE = [0xf4efe6, 0xe5d9c5, 0x7d9687, 0x5c728a] as const;
+const ZONE3_PALETTE = [0xf4efe6, 0xcba16a, 0x475569] as const;
+const ZONE4_PALETTE = [0x5e768e, 0xe3d6c0, 0x46505e] as const;
+const ZONE5_SPIRAL_PALETTE = [0xf4efe6, 0xe3d6c0, 0x5c728a, 0x2e4363] as const;
 
 export function buildQuickCourse(): CourseDefinition {
   const b = new CourseBuilder(20260601);
 
   // =========================================================================
-  // ZONE 1: Compact Hero Start & Rainbow Slalom (x: -38..-16, z: -26..-4)
+  // ZONE 1: Compact Hero Start & Studio Slalom (x: -38..-16, z: -26..-4)
   // =========================================================================
   b.beginZone(
     'zone-1',
     1,
     '第1関門 スタート＆スラローム',
-    'テンポ良く駆け抜けるレインボーコース',
+    'テンポ良く駆け抜ける木製スタジオコース',
   );
 
-  const hero = b.addStraight([-38, 0, -26], 0, 20, (i, n) => rainbowColor(i / n, 0), undefined, {
-    firstSpecial: true,
-  });
+  const hero = b.addStraight(
+    [-38, 0, -26],
+    0,
+    20,
+    (i, n) => studioGradientColor(i / n, ZONE1_PALETTE),
+    undefined,
+    { firstSpecial: true },
+  );
 
   b.addCameraCue({
     triggerDominoId: 0,
@@ -47,12 +57,16 @@ export function buildQuickCourse(): CourseDefinition {
 
   for (let p = 0; p < 12; p++) {
     const sign = p % 2 === 0 ? 1 : -1;
-    const t = b.addArc(pos, yaw, 0.85, sign * Math.PI, (i, n) => rainbowColor(i / n, p * 28), tailId);
+    const cStart = paletteColor(ZONE1_PALETTE, p);
+    const cEnd = paletteColor(ZONE1_PALETTE, p + 1);
+    const t = b.addArc(pos, yaw, 0.85, sign * Math.PI, (i, n) =>
+      studioGradientColor(i / n, [cStart, cEnd]),
+    tailId);
     const leg = b.addStraight(
       t.endPos,
       t.endYaw,
       p === 11 ? 14 : 20,
-      (i, n) => rainbowColor(i / n, p * 28 + 14),
+      (i, n) => studioGradientColor(i / n, [cEnd, paletteColor(ZONE1_PALETTE, p + 2)]),
       t.lastId,
       { includeStart: false },
     );
@@ -66,7 +80,7 @@ export function buildQuickCourse(): CourseDefinition {
     yaw,
     [-12 - DOMINO_STEP, 0, -22],
     Math.PI / 2,
-    (i, n) => rainbowColor(i / n, 180),
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
     tailId,
   );
   tailId = z1Exit.lastId;
@@ -83,7 +97,7 @@ export function buildQuickCourse(): CourseDefinition {
   );
 
   // Single entry domino for Zone 2 so jumpToZone('zone-2') fans cleanly into both heart lanes
-  const z2EntryId = b.addDomino([-12, 0, -22], Math.PI / 2, 0xfacc15, { isSpecial: true });
+  const z2EntryId = b.addDomino([-12, 0, -22], Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(tailId, z2EntryId);
 
   b.addCameraCue({
@@ -106,40 +120,48 @@ export function buildQuickCourse(): CourseDefinition {
     18,
     2,
     (u, lane) => (lane === 0 ? 1 : -1) * Math.max(0.3, Math.sin(Math.PI * u) * 3.0),
-    (lane, i, n) => hslToHex(lane === 0 ? 335 : 350 - (i / n) * 20, 0.9, 0.62),
+    (lane, i, n) =>
+      studioGradientColor(i / n, lane === 0 ? [0xc98484, 0xf4efe6] : [0xf4efe6, 0xc98484]),
     z2EntryId,
   );
 
+  const wavePalette = [0x5c728a, 0x7e9988, 0xd8c3a5, 0xc28672] as const;
   const wave = b.addMultiLaneSection(
     heart.endPos,
     heart.endYaw,
     26,
     4,
     (u, lane) => [-3.9, -1.3, 1.3, 3.9][lane] + 1.0 * Math.sin(u * Math.PI * 3),
-    (lane, i, n) => hslToHex(lane * 70 + (i / n) * 60, 0.9, 0.56),
+    (lane) => wavePalette[lane],
     heart.lastId,
   );
 
-  const z2Turn = b.addArc(wave.endPos, wave.endYaw, 5.0, -Math.PI, (i, n) => rainbowColor(i / n, 80), wave.lastId);
+  const z2Turn = b.addArc(wave.endPos, wave.endYaw, 5.0, -Math.PI, (i, n) =>
+    studioGradientColor(i / n, [0xc28672, 0xf3eee6]),
+  wave.lastId);
+
+  const diamondPalette = [0xf3eee6, 0xb8c0c8, 0x64748b, 0x3d4654] as const;
   const diamond = b.addMultiLaneSection(
     z2Turn.endPos,
     z2Turn.endYaw,
     28,
     4,
     (u, lane) => (1 - Math.abs(2 * u - 1)) * [-4.8, -2.0, 2.0, 4.8][lane],
-    (lane, i, n) => hslToHex(180 + lane * 45 + (i / n) * 50, 0.9, 0.58),
+    (lane) => diamondPalette[lane],
     z2Turn.lastId,
   );
 
   b.addHappeningCandidate(wave.ids[Math.floor(wave.ids.length * 0.5)]);
 
-  const z2TurnOut = b.addArc(diamond.endPos, diamond.endYaw, 3.5, Math.PI / 2, (i, n) => rainbowColor(i / n, 140), diamond.lastId);
+  const z2TurnOut = b.addArc(diamond.endPos, diamond.endYaw, 3.5, Math.PI / 2, (i, n) =>
+    studioGradientColor(i / n, [0x64748b, 0xf4efe6]),
+  diamond.lastId);
   const z2Exit = b.addConnectorCurve(
     z2TurnOut.endPos,
     z2TurnOut.endYaw,
     [34, 0, -6],
     0,
-    (i, n) => rainbowColor(i / n, 60),
+    (i, n) => studioGradientColor(i / n, ZONE3_PALETTE),
     z2TurnOut.lastId,
   );
   tailId = z2Exit.lastId;
@@ -177,7 +199,7 @@ export function buildQuickCourse(): CourseDefinition {
       stepRun: 0.52,
       bridgeLength: 14,
       rampLength: 10,
-      colorFn: (i) => paletteColor([0xf59e0b, 0x38bdf8, 0x0ea5e9], i),
+      colorFn: (i) => paletteColor(ZONE3_PALETTE, i),
     },
     tailId,
   );
@@ -185,17 +207,24 @@ export function buildQuickCourse(): CourseDefinition {
 
   b.addHappeningCandidate(bridge.ids[Math.floor(bridge.ids.length * 0.5)]);
 
-  const z3Turn = b.addArc(bridge.endPos, bridge.endYaw, 2.2, -Math.PI, (i, n) => rainbowColor(i / n, 90), tailId);
-  const z3Return = b.addStraight(z3Turn.endPos, z3Turn.endYaw, 24, (i, n) => rainbowColor(i / n, 140), z3Turn.lastId, {
-    includeStart: false,
-  });
+  const z3Turn = b.addArc(bridge.endPos, bridge.endYaw, 2.2, -Math.PI, (i, n) =>
+    studioGradientColor(i / n, ZONE3_PALETTE),
+  tailId);
+  const z3Return = b.addStraight(
+    z3Turn.endPos,
+    z3Turn.endYaw,
+    24,
+    (i, n) => studioGradientColor(i / n, [0xcba16a, 0x5e768e]),
+    z3Turn.lastId,
+    { includeStart: false },
+  );
 
   const z3ToZ4 = b.addConnectorCurve(
     z3Return.endPos,
     z3Return.endYaw,
     [18, 0, -2],
     0,
-    (i, n) => rainbowColor(i / n, 200),
+    (i, n) => studioGradientColor(i / n, ZONE4_PALETTE),
     z3Return.lastId,
   );
   tailId = z3ToZ4.lastId;
@@ -229,26 +258,33 @@ export function buildQuickCourse(): CourseDefinition {
     z3ToZ4.endPos,
     tailId,
     'quick-ball-run',
-    (i, n) => hslToHex(195 + (i / Math.max(1, n)) * 50, 0.9, 0.55),
+    (i, n) => studioGradientColor(i / Math.max(1, n), ZONE4_PALETTE),
   );
   const seesaw = b.addSeesawGimmick(
     ball.endPos,
     ball.lastId,
     'quick-seesaw',
-    (i, n) => hslToHex(30 + (i / Math.max(1, n)) * 45, 0.9, 0.55),
+    (i, n) => studioGradientColor(i / Math.max(1, n), [0xe3d6c0, 0x5e768e]),
   );
 
-  const z4Turn = b.addArc(seesaw.endPos, seesaw.endYaw, 1.5, -Math.PI, (i, n) => rainbowColor(i / n, 220), seesaw.lastId);
-  const z4Leg = b.addStraight(z4Turn.endPos, z4Turn.endYaw, 18, (i, n) => rainbowColor(i / n, 260), z4Turn.lastId, {
-    includeStart: false,
-  });
+  const z4Turn = b.addArc(seesaw.endPos, seesaw.endYaw, 1.5, -Math.PI, (i, n) =>
+    studioGradientColor(i / n, ZONE4_PALETTE),
+  seesaw.lastId);
+  const z4Leg = b.addStraight(
+    z4Turn.endPos,
+    z4Turn.endYaw,
+    18,
+    (i, n) => studioGradientColor(i / n, [0xe3d6c0, 0x46505e]),
+    z4Turn.lastId,
+    { includeStart: false },
+  );
 
   const z4ToZ5 = b.addConnectorCurve(
     z4Leg.endPos,
     z4Leg.endYaw,
     [10.5, 0, 10 + DOMINO_STEP],
     Math.PI,
-    (i, n) => rainbowColor(i / n, 280),
+    (i, n) => studioGradientColor(i / n, [0x46505e, 0xf4efe6]),
     z4Leg.lastId,
   );
   tailId = z4ToZ5.lastId;
@@ -282,7 +318,7 @@ export function buildQuickCourse(): CourseDefinition {
       startAngle: 0,
       clockwise: false,
       gimmickId: 'quick-tower',
-      colorFn: (i, n) => hslToHex((i / n) * 420, 0.9, 0.56),
+      colorFn: (i, n) => studioGradientColor(i / n, ZONE5_SPIRAL_PALETTE),
       towerLayers: 12,
       towerRadius: 1.0,
     },
@@ -315,7 +351,7 @@ export function buildQuickCourse(): CourseDefinition {
     spiral.endYaw,
     muralLead.pos,
     muralLead.yaw,
-    (i, n) => rainbowColor(i / n, 15),
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
     spiral.lastId,
   );
   tailId = z5ToZ6.lastId;
@@ -334,7 +370,7 @@ export function buildQuickCourse(): CourseDefinition {
   const mural = b.addMural(muralCenter, MINI_FUJI_MURAL, tailId, {
     entryCol: 15,
     confettiGimmickId: 'quick-confetti',
-    frameColor: 0x1e293b,
+    frameColor: 0x28313e,
   });
 
   b.addCameraCue({

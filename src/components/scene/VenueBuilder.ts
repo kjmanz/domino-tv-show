@@ -16,14 +16,14 @@ const DEFAULT_BOUNDS: VenueBounds = {
 };
 
 const PROP_DEFAULT_COLORS: Record<CourseProp['type'], number> = {
-  stair_step: 0xd9a05b,
-  bridge_deck: 0xe2b878,
+  stair_step: 0xd2b48c,
+  bridge_deck: 0xdcc5a0,
   pillar: 0x64748b,
-  ramp: 0xc98a4b,
-  ball_chute: 0x3b82f6,
-  seesaw_base: 0x334155,
-  podium: 0xb91c1c,
-  mural_frame: 0x1e293b,
+  ramp: 0xc5a276,
+  ball_chute: 0x536b82,
+  seesaw_base: 0x3f4a59,
+  podium: 0x6b5b53,
+  mural_frame: 0x28313e,
 };
 
 export class VenueBuilder {
@@ -154,8 +154,8 @@ export class VenueBuilder {
 
     switch (prop.type) {
       case 'stair_step': {
-        const mat = this.getPropMaterial(baseColor, 0.55, 0.08);
-        const trimMat = this.getPropMaterial(0xf59e0b, 0.35, 0.25);
+        const mat = this.getPropMaterial(baseColor, 0.6, 0.05);
+        const trimMat = this.getPropMaterial(0xb68d52, 0.38, 0.3);
         const geo = new THREE.BoxGeometry(sx, sy, sz);
         this.propDisposables.push(geo);
         const step = new THREE.Mesh(geo, mat);
@@ -246,8 +246,8 @@ export class VenueBuilder {
       }
 
       case 'ball_chute': {
-        const chuteMat = this.getPropMaterial(baseColor, 0.28, 0.65);
-        const railMat = this.getPropMaterial(0x93c5fd, 0.25, 0.7);
+        const chuteMat = this.getPropMaterial(baseColor, 0.36, 0.5);
+        const railMat = this.getPropMaterial(0x7d92a8, 0.32, 0.55);
         const baseGeo = new THREE.BoxGeometry(sx, sy, sz);
         this.propDisposables.push(baseGeo);
         const base = new THREE.Mesh(baseGeo, chuteMat);
@@ -283,8 +283,8 @@ export class VenueBuilder {
       }
 
       case 'seesaw_base': {
-        const standMat = this.getPropMaterial(baseColor, 0.35, 0.6);
-        const axleMat = this.getPropMaterial(0xfbbf24, 0.22, 0.85);
+        const standMat = this.getPropMaterial(baseColor, 0.42, 0.48);
+        const axleMat = this.getPropMaterial(0xc9a86a, 0.28, 0.72);
 
         const bodyGeo = new THREE.CylinderGeometry(sx * 0.16, sx * 0.48, sy, 4);
         bodyGeo.rotateY(Math.PI * 0.25);
@@ -305,8 +305,8 @@ export class VenueBuilder {
       }
 
       case 'podium': {
-        const bodyMat = this.getPropMaterial(baseColor, 0.38, 0.2);
-        const goldMat = this.getPropMaterial(0xf59e0b, 0.25, 0.78);
+        const bodyMat = this.getPropMaterial(baseColor, 0.52, 0.12);
+        const goldMat = this.getPropMaterial(0xb68d52, 0.32, 0.65);
 
         const bodyGeo = new THREE.BoxGeometry(sx, sy, sz);
         this.propDisposables.push(bodyGeo);
@@ -327,8 +327,8 @@ export class VenueBuilder {
       }
 
       case 'mural_frame': {
-        const frameMat = this.getPropMaterial(baseColor, 0.42, 0.4);
-        const accentMat = this.getPropMaterial(0xe11d48, 0.35, 0.25);
+        const frameMat = this.getPropMaterial(baseColor, 0.48, 0.28);
+        const accentMat = this.getPropMaterial(0x8c7355, 0.48, 0.18);
 
         const baseGeo = new THREE.BoxGeometry(sx, sy, sz);
         this.propDisposables.push(baseGeo);
@@ -679,8 +679,8 @@ export class VenueBuilder {
     ctx.arc(size * 0.5, size * 0.5, 210, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Inner crimson studio ring
-    ctx.strokeStyle = 'rgba(225, 29, 72, 0.42)';
+    // Inner muted slate court ring
+    ctx.strokeStyle = 'rgba(92, 114, 138, 0.35)';
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.arc(size * 0.5, size * 0.5, 165, 0, Math.PI * 2);
@@ -711,24 +711,31 @@ export class VenueBuilder {
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
 
-    const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0, '#0f172a');
-    grad.addColorStop(0.5, '#1e3a8a');
-    grad.addColorStop(1, '#0f172a');
+    // Minimalist dark-slate & warm-wood architectural studio surround
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#273244');
+    grad.addColorStop(0.5, '#1e293b');
+    grad.addColorStop(1, '#17202e');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Gold & crimson broadcast accent stripes
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(0, 0, w, 10);
-    ctx.fillStyle = '#e11d48';
+    // Subtle warm oak top molding & brushed brass lower trim
+    ctx.fillStyle = '#a88356';
+    ctx.fillRect(0, 0, w, 12);
+    ctx.fillStyle = '#b68d52';
+    ctx.fillRect(0, 12, w, 3);
+    ctx.fillStyle = '#334155';
     ctx.fillRect(0, h - 10, w, 10);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 42px "Noto Sans JP", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('THE 史上最大ドミノ倒し ★ TV SPECIAL ARENA', w * 0.5, h * 0.52);
+    // Clean architectural panel seams
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 2;
+    for (let x = 128; x < w; x += 128) {
+      ctx.beginPath();
+      ctx.moveTo(x, 16);
+      ctx.lineTo(x, h - 10);
+      ctx.stroke();
+    }
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;

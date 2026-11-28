@@ -3,17 +3,19 @@ import {
   CourseBuilder,
   DOMINO_STEP,
   getMuralEntryLead,
-  hslToHex,
-  rainbowColor,
+  studioGradientColor,
   type Vec3,
 } from '../generators/segments';
 import { CELEBRATION_MURAL, FUJI_SAKURA_MURAL } from '../murals/muralData';
+
+const INTRO_PALETTE = [0xf4efe6, 0xe5d9c5, 0x5c728a, 0x7d9687] as const;
+const BRIDGE_PALETTE = [0xf4efe6, 0xd8c3a5, 0x7d9687, 0x5c728a] as const;
 
 export function buildMuralCourse(): CourseDefinition {
   const b = new CourseBuilder(20260909);
 
   // =========================================================================
-  // ZONE 1: Fast Express Intro & Rainbow Slalom (x: -24..-18, z: +30..+46)
+  // ZONE 1: Fast Express Intro & Studio Slalom (x: -24..-18, z: +30..+46)
   // =========================================================================
   b.beginZone(
     'zone-1',
@@ -22,9 +24,14 @@ export function buildMuralCourse(): CourseDefinition {
     '巨大壁画2連発へ向けたハイスピード助走スラローム',
   );
 
-  const hero = b.addStraight([-36, 0, 38], Math.PI / 2, 12, (i, n) => rainbowColor(i / n, 0), undefined, {
-    firstSpecial: true,
-  });
+  const hero = b.addStraight(
+    [-36, 0, 38],
+    Math.PI / 2,
+    12,
+    (i, n) => studioGradientColor(i / n, INTRO_PALETTE),
+    undefined,
+    { firstSpecial: true },
+  );
 
   b.addCameraCue({
     triggerDominoId: 0,
@@ -46,7 +53,7 @@ export function buildMuralCourse(): CourseDefinition {
     18,
     2.6,
     1.5,
-    (i, n) => rainbowColor(i / n, 90),
+    (i, n) => studioGradientColor(i / n, INTRO_PALETTE),
     hero.lastId,
   );
 
@@ -67,7 +74,7 @@ export function buildMuralCourse(): CourseDefinition {
     slalom.endPos[1],
     slalom.endPos[2] + Math.cos(slalom.endYaw) * DOMINO_STEP,
   ];
-  const z2EntryId = b.addDomino(z2EntryPos, slalom.endYaw, 0xfacc15, { isSpecial: true });
+  const z2EntryId = b.addDomino(z2EntryPos, slalom.endYaw, 0xd4a44c, { isSpecial: true });
   b.link(slalom.lastId, z2EntryId);
 
   const heart = b.addMultiLaneSection(
@@ -76,7 +83,8 @@ export function buildMuralCourse(): CourseDefinition {
     16,
     2,
     (u, lane) => (lane === 0 ? 1 : -1) * Math.max(0.3, Math.sin(Math.PI * u) * 3.2),
-    (lane, i, n) => hslToHex(lane === 0 ? 330 : 350 - (i / n) * 20, 0.92, 0.6),
+    (lane, i, n) =>
+      studioGradientColor(i / n, lane === 0 ? [0xc98484, 0xf4efe6] : [0xf4efe6, 0xc98484]),
     z2EntryId,
   );
 
@@ -93,14 +101,14 @@ export function buildMuralCourse(): CourseDefinition {
   const mural1Center: Vec3 = [-20, 0, 8];
   const mural1Lead = getMuralEntryLead(mural1Center, FUJI_SAKURA_MURAL, 32);
   const z2Turn = b.addArc(heart.endPos, heart.endYaw, 3.0, -Math.PI * 0.85, (i, n) =>
-    rainbowColor(i / n, 160),
+    studioGradientColor(i / n, BRIDGE_PALETTE),
   heart.lastId);
   const toMural1 = b.addConnectorCurve(
     z2Turn.endPos,
     z2Turn.endYaw,
     mural1Lead.pos,
     mural1Lead.yaw,
-    (i, n) => rainbowColor(i / n, 200),
+    (i, n) => studioGradientColor(i / n, BRIDGE_PALETTE),
     z2Turn.lastId,
   );
   b.endZone();
@@ -117,7 +125,7 @@ export function buildMuralCourse(): CourseDefinition {
 
   const mural1 = b.addMural(mural1Center, FUJI_SAKURA_MURAL, toMural1.lastId, {
     entryCol: 32,
-    frameColor: 0x0f172a,
+    frameColor: 0x28313e,
   });
 
   b.addCameraCue({
@@ -136,7 +144,7 @@ export function buildMuralCourse(): CourseDefinition {
 
   // Exit straight out of Mural 1 top-center (0, entryCol) moving -Z, then arc over to Mural 2 bottom-center!
   const exitLeadPos: Vec3 = [mural1.topCenterPos[0], 0, mural1.topCenterPos[2] - 0.54];
-  const exitLead = b.addDomino(exitLeadPos, Math.PI, 0xfacc15, { isSpecial: true });
+  const exitLead = b.addDomino(exitLeadPos, Math.PI, 0xd4a44c, { isSpecial: true });
   b.link(mural1.topCenterId, exitLead);
 
   const mural2Center: Vec3 = [20, 0, 8];
@@ -146,7 +154,7 @@ export function buildMuralCourse(): CourseDefinition {
     Math.PI,
     mural2Lead.pos,
     mural2Lead.yaw,
-    (i, n) => hslToHex(40 + (i / n) * 280, 0.92, 0.58),
+    (i, n) => studioGradientColor(i / n, BRIDGE_PALETTE),
     exitLead,
     0.55,
     DOMINO_STEP,
@@ -168,7 +176,7 @@ export function buildMuralCourse(): CourseDefinition {
   const mural2 = b.addMural(mural2Center, CELEBRATION_MURAL, bridgeLoop.lastId, {
     entryCol: 30,
     confettiGimmickId: 'mural-confetti',
-    frameColor: 0x312e81,
+    frameColor: 0x28313e,
   });
 
   b.addCameraCue({

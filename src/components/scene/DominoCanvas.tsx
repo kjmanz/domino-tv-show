@@ -90,14 +90,14 @@ function buildGimmickVisuals(
     const plankGeo = new THREE.BoxGeometry(0.72, 0.12, 3.05);
     const tipGeo = new THREE.BoxGeometry(0.74, 0.14, 0.24);
     const plankMat = new THREE.MeshStandardMaterial({
-      color: 0xd97706,
-      roughness: 0.52,
-      metalness: 0.08,
+      color: 0xbd8f5a,
+      roughness: 0.58,
+      metalness: 0.05,
     });
     const tipMat = new THREE.MeshStandardMaterial({
-      color: 0xef4444,
-      roughness: 0.4,
-      metalness: 0.15,
+      color: 0xa85a50,
+      roughness: 0.52,
+      metalness: 0.08,
     });
     disposables.push(plankGeo, tipGeo, plankMat, tipMat);
 
@@ -242,19 +242,19 @@ export function DominoCanvas() {
     dominoGeo.translate(0, 0.5, 0);
     const dominoMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.44,
-      metalness: 0.06,
+      roughness: 0.58,
+      metalness: 0.03,
     });
 
-    // 3. Beacon Rings (Domino #0 golden ring + Stalled pulsing red/amber ring)
+    // 3. Beacon Rings (Domino #0 warm brass ring + Stalled pulsing red/amber ring)
     const startRingGeo = new THREE.TorusGeometry(0.55, 0.06, 14, 36);
     startRingGeo.rotateX(Math.PI * 0.5);
     const startRingMat = new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.5,
-      metalness: 0.8,
-      roughness: 0.2,
+      color: 0xd4a44c,
+      emissive: 0xb48232,
+      emissiveIntensity: 0.65,
+      metalness: 0.72,
+      roughness: 0.28,
     });
     const startBeacon = new THREE.Mesh(startRingGeo, startRingMat);
     scene.add(startBeacon);

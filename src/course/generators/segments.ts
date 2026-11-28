@@ -73,7 +73,28 @@ export function hslToHex(h: number, s: number, l: number): number {
 }
 
 export function rainbowColor(t: number, offsetDeg = 0): number {
-  return hslToHex(offsetDeg + t * 360, 0.88, 0.56);
+  return hslToHex(offsetDeg + t * 360, 0.28, 0.68);
+}
+
+export function studioGradientColor(t: number, palette: readonly number[]): number {
+  if (palette.length === 0) return 0xf4efe6;
+  if (palette.length === 1) return palette[0];
+  const clamped = Math.max(0, Math.min(1, t));
+  const scaled = clamped * (palette.length - 1);
+  const idx = Math.min(palette.length - 2, Math.floor(scaled));
+  const frac = scaled - idx;
+  const c1 = palette[idx];
+  const c2 = palette[idx + 1];
+  const r1 = (c1 >> 16) & 0xff;
+  const g1 = (c1 >> 8) & 0xff;
+  const b1 = c1 & 0xff;
+  const r2 = (c2 >> 16) & 0xff;
+  const g2 = (c2 >> 8) & 0xff;
+  const b2 = c2 & 0xff;
+  const r = Math.round(r1 + (r2 - r1) * frac);
+  const g = Math.round(g1 + (g2 - g1) * frac);
+  const b = Math.round(b1 + (b2 - b1) * frac);
+  return (r << 16) | (g << 8) | b;
 }
 
 export function paletteColor(palette: readonly number[], index: number): number {
@@ -221,7 +242,7 @@ export class CourseBuilder {
       const dist = i * step;
       const pos: Vec3 = [startPos[0] + fx * dist, startPos[1], startPos[2] + fz * dist];
       const isSpecial = options?.firstSpecial && i === startIdx;
-      const id = this.addDomino(pos, yaw, isSpecial ? 0xfacc15 : colorFn(i, count), {
+      const id = this.addDomino(pos, yaw, isSpecial ? 0xd4a44c : colorFn(i, count), {
         isSpecial,
       });
       if (ids.length === 0) {
@@ -491,7 +512,7 @@ export class CourseBuilder {
         type: 'stair_step',
         position: [x, topY / 2, curZ],
         size: [1.7, topY, stepRun],
-        color: s % 2 === 0 ? 0xd97706 : 0xb45309,
+        color: s % 2 === 0 ? 0xd2b48c : 0xc5a276,
       });
 
       const id = this.addDomino([x, topY, curZ], yaw, options.colorFn(ids.length, 100));
@@ -511,7 +532,7 @@ export class CourseBuilder {
       type: 'bridge_deck',
       position: [x, deckTopY - deckThickness / 2, (bridgeStartZ + bridgeEndZ) / 2],
       size: [2.0, deckThickness, options.bridgeLength],
-      color: 0x0284c7,
+      color: 0xdcc5a0,
     });
 
     const pillarHeight = Math.max(0.2, deckTopY - deckThickness);
@@ -523,7 +544,7 @@ export class CourseBuilder {
         type: 'pillar',
         position: [x, pillarHeight / 2, pz],
         size: [0.55, pillarHeight, 0.55],
-        color: 0x334155,
+        color: 0x64748b,
       });
     }
 
@@ -553,7 +574,7 @@ export class CourseBuilder {
       ],
       size: [1.8, rampThickness, slopeLen],
       rotation: [rx, 0, 0],
-      color: 0xf59e0b,
+      color: 0xc5a276,
     });
 
     const rampCount = Math.max(4, Math.floor(slopeLen / DOMINO_STEP));
@@ -605,7 +626,7 @@ export class CourseBuilder {
         type: 'stair_step',
         position: [x, topY / 2, curZ],
         size: [1.5, topY, DOMINO_STEP],
-        color: 0x0f766e,
+        color: 0x536b82,
       });
       const id = this.addDomino([x, topY, curZ], yaw, colorFn(ids.length, 20));
       this.link(lastId, id);
@@ -620,10 +641,10 @@ export class CourseBuilder {
       type: 'stair_step',
       position: [x, platformTopY / 2, triggerZ + 0.15],
       size: [1.6, platformTopY, 1.0],
-      color: 0x115e59,
+      color: 0x46505e,
     });
 
-    const triggerId = this.addDomino([x, platformTopY, triggerZ], yaw, 0xfacc15, {
+    const triggerId = this.addDomino([x, platformTopY, triggerZ], yaw, 0xd4a44c, {
       isSpecial: true,
       triggerGimmickId: gimmickId,
     });
@@ -648,11 +669,11 @@ export class CourseBuilder {
       ],
       size: [1.0, chuteThick, chuteSlopeLen],
       rotation: [chuteRx, 0, 0],
-      color: 0x38bdf8,
+      color: 0x536b82,
     });
 
     const targetZ = chuteEndZ + 0.38;
-    const targetId = this.addDomino([x, 0, targetZ], yaw, 0xf97316, { isSpecial: true });
+    const targetId = this.addDomino([x, 0, targetZ], yaw, 0xc28672, { isSpecial: true });
     ids.push(targetId);
 
     this.gimmicks.push({
@@ -706,7 +727,7 @@ export class CourseBuilder {
       type: 'stair_step',
       position: [x, 0.075, z0 + DOMINO_STEP],
       size: [1.2, 0.15, DOMINO_STEP],
-      color: 0xb45309,
+      color: 0xc5a276,
     });
     this.link(prevId, s1);
     ids.push(s1);
@@ -717,9 +738,9 @@ export class CourseBuilder {
       type: 'stair_step',
       position: [x, 0.15, triggerZ],
       size: [1.2, 0.3, DOMINO_STEP],
-      color: 0xd97706,
+      color: 0xd2b48c,
     });
-    const triggerId = this.addDomino([x, 0.3, triggerZ], yaw, 0xfacc15, {
+    const triggerId = this.addDomino([x, 0.3, triggerZ], yaw, 0xd4a44c, {
       isSpecial: true,
       triggerGimmickId: gimmickId,
     });
@@ -733,11 +754,11 @@ export class CourseBuilder {
       position: [x, 0.22, pivotZ],
       size: [0.7, 0.44, 0.7],
       rotation: [0, yaw, 0],
-      color: 0x475569,
+      color: 0x3f4a59,
     });
 
     const targetZ = pivotZ + 1.65;
-    const targetId = this.addDomino([x, 0, targetZ], yaw, 0xef4444, { isSpecial: true });
+    const targetId = this.addDomino([x, 0, targetZ], yaw, 0xc28672, { isSpecial: true });
     ids.push(targetId);
 
     this.gimmicks.push({
@@ -836,7 +857,7 @@ export class CourseBuilder {
       type: 'podium',
       position: [center[0], podiumHeight / 2, center[2]],
       size: [podiumSize, podiumHeight, podiumSize],
-      color: 0x312e81,
+      color: 0x6b5b53,
     });
 
     // Climb inward from the last spiral domino toward the podium edge (+X side -> center)
@@ -863,14 +884,14 @@ export class CourseBuilder {
           position: [px, py / 2, pz],
           size: [1.1, Math.max(0.16, py), DOMINO_STEP],
           rotation: [0, inwardYaw, 0],
-          color: 0x4338ca,
+          color: 0x8d7a70,
         });
       }
       const isTrigger = s === climbSteps;
       const id = this.addDomino(
         [px, py, pz],
         inwardYaw,
-        isTrigger ? 0xfacc15 : 0xf59e0b,
+        isTrigger ? 0xd4a44c : 0xcba16a,
         isTrigger ? { isSpecial: true, triggerGimmickId: gimmickId } : undefined,
       );
       this.link(lastId, id);
@@ -883,7 +904,7 @@ export class CourseBuilder {
     // Exit domino just outside the -X edge of the podium, hit by collapsing tower blocks
     const exitYaw = -Math.PI / 2; // -X
     const targetPos: Vec3 = [center[0] - podiumSize / 2 - 0.55, 0, center[2]];
-    const targetId = this.addDomino(targetPos, exitYaw, 0xfacc15, { isSpecial: true });
+    const targetId = this.addDomino(targetPos, exitYaw, 0xd4a44c, { isSpecial: true });
     ids.push(targetId);
 
     this.gimmicks.push({
@@ -901,7 +922,7 @@ export class CourseBuilder {
     let tailX = targetPos[0];
     for (let i = 1; i <= 6; i++) {
       tailX -= DOMINO_STEP;
-      const id = this.addDomino([tailX, 0, center[2]], exitYaw, 0xec4899);
+      const id = this.addDomino([tailX, 0, center[2]], exitYaw, i % 2 === 0 ? 0xf4efe6 : 0xe5d9c5);
       this.link(tail, id);
       tail = id;
       ids.push(id);
@@ -957,7 +978,7 @@ export class CourseBuilder {
       type: 'mural_frame',
       position: [center[0], 0.03, center[2]],
       size: [frameW, 0.06, frameD],
-      color: options?.frameColor ?? 0x0f172a,
+      color: options?.frameColor ?? 0x28313e,
     });
 
     const gridIds: number[][] = Array.from({ length: rows }, () => new Array<number>(cols));
@@ -974,8 +995,8 @@ export class CourseBuilder {
       // ensuring jumpToZone() to a mural zone sweeps the entire artwork.
       const lead1Pos: Vec3 = [entryPos[0], 0, entryPos[2] + rowStep * 2];
       const lead2Pos: Vec3 = [entryPos[0], 0, entryPos[2] + rowStep];
-      lead1 = this.addDomino(lead1Pos, yaw, 0xfacc15, { isSpecial: true });
-      lead2 = this.addDomino(lead2Pos, yaw, 0xf97316);
+      lead1 = this.addDomino(lead1Pos, yaw, 0xd4a44c, { isSpecial: true });
+      lead2 = this.addDomino(lead2Pos, yaw, 0xe5d9c5);
       this.link(prevId, lead1);
       this.link(lead1, lead2);
       allIds.push(lead1, lead2);

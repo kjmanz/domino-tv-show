@@ -5,10 +5,16 @@ import {
   getMuralEntryLead,
   hslToHex,
   paletteColor,
-  rainbowColor,
+  studioGradientColor,
   type Vec3,
 } from '../generators/segments';
 import { FUJI_SAKURA_MURAL } from '../murals/muralData';
+
+const ZONE1_PALETTE = [0xf4efe6, 0xe5d9c5, 0x5c728a, 0x7d9687] as const;
+const STUDIO_CONNECTOR_PALETTE = [0xf4efe6, 0xe5d9c5, 0x7d9687, 0x5c728a] as const;
+const ZONE3_PALETTE = [0xf4efe6, 0xcba16a, 0x475569] as const;
+const ZONE4_PALETTE = [0x5e768e, 0xe3d6c0, 0x46505e] as const;
+const ZONE5_SPIRAL_PALETTE = [0xf4efe6, 0xe3d6c0, 0x5c728a, 0x2e4363] as const;
 
 export function buildFullCourse(): CourseDefinition {
   const b = new CourseBuilder(20261128);
@@ -20,13 +26,18 @@ export function buildFullCourse(): CourseDefinition {
     'zone-1',
     1,
     '第1関門 スタート＆ロングランウェイ',
-    '黄金の1枚目から一気に加速する王道レインボースラローム',
+    '真鍮の1枚目から一気に加速する王道スタジオウェーブ',
   );
 
   // Hero straight runway heading +Z from (-65, 0, -49)
-  const heroRun = b.addStraight([-65, 0, -49], 0, 42, (i, n) => rainbowColor(i / n, 0), undefined, {
-    firstSpecial: true,
-  });
+  const heroRun = b.addStraight(
+    [-65, 0, -49],
+    0,
+    42,
+    (i, n) => studioGradientColor(i / n, ZONE1_PALETTE),
+    undefined,
+    { firstSpecial: true },
+  );
 
   b.addCameraCue({
     triggerDominoId: 0,
@@ -42,7 +53,7 @@ export function buildFullCourse(): CourseDefinition {
     durationMs: 4200,
   });
 
-  // High-density 30-pass rainbow serpentine across x: -65..-16, z: -49..-7
+  // High-density 30-pass serene wooden-studio serpentine across x: -65..-16, z: -49..-7
   let curPos = heroRun.endPos;
   let curYaw = heroRun.endYaw;
   let tailId = heroRun.lastId;
@@ -51,15 +62,17 @@ export function buildFullCourse(): CourseDefinition {
   const turnRadius = 0.78; // 1.56 unit lane pitch
   for (let p = 0; p < passes; p++) {
     const turnSign = p % 2 === 0 ? 1 : -1;
+    const cStart = paletteColor(ZONE1_PALETTE, p);
+    const cEnd = paletteColor(ZONE1_PALETTE, p + 1);
     const uTurn = b.addArc(curPos, curYaw, turnRadius, turnSign * Math.PI, (i, n) =>
-      hslToHex(p * 18 + (i / n) * 16, 0.88, 0.56),
+      studioGradientColor(i / n, [cStart, cEnd]),
     tailId);
     const straightLen = p === passes - 1 ? 26 : 42;
     const leg = b.addStraight(
       uTurn.endPos,
       uTurn.endYaw,
       straightLen,
-      (i, n) => hslToHex(p * 18 + 10 + (i / n) * 28, 0.88, 0.56),
+      (i, n) => studioGradientColor(i / n, [cEnd, paletteColor(ZONE1_PALETTE, p + 2)]),
       uTurn.lastId,
       { includeStart: false },
     );
@@ -77,7 +90,7 @@ export function buildFullCourse(): CourseDefinition {
       });
       b.addCommentaryCue({
         triggerDominoId: uTurn.firstId,
-        text: '美しいレインボーウェーブ！スタジオ西側を猛スピードで駆け抜けていきます！',
+        text: '美しいスタジオウェーブ！木製ドミノがスタジオ西側を猛スピードで駆け抜けていきます！',
         emphasis: 'normal',
         durationMs: 3600,
       });
@@ -91,7 +104,7 @@ export function buildFullCourse(): CourseDefinition {
     18,
     2.5,
     1.5,
-    (i, n) => rainbowColor(i / n, 140),
+    (i, n) => studioGradientColor(i / n, ZONE1_PALETTE),
     tailId,
   );
 
@@ -100,7 +113,7 @@ export function buildFullCourse(): CourseDefinition {
     z1Slalom.endYaw,
     [-16 - DOMINO_STEP, 0, -40],
     Math.PI / 2,
-    (i, n) => rainbowColor(i / n, 180),
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
     z1Slalom.lastId,
   );
   tailId = z1Exit.lastId;
@@ -117,10 +130,10 @@ export function buildFullCourse(): CourseDefinition {
   );
 
   // Single entry domino for Zone 2 so jumpToZone('zone-2') fans cleanly into both heart lanes
-  const heartSplitId = b.addDomino([-16, 0, -40], Math.PI / 2, 0xfacc15, { isSpecial: true });
+  const heartSplitId = b.addDomino([-16, 0, -40], Math.PI / 2, 0xd4a44c, { isSpecial: true });
   b.link(tailId, heartSplitId);
 
-  // 2-lane Heart Split & Rejoin (x: -16 -> +16 at z = -40)
+  // 2-lane Heart Split & Rejoin (x: -16 -> +16 at z = -40): Dusty Rose & Warm Cream
   const heart = b.addMultiLaneSection(
     [-16, 0, -40],
     Math.PI / 2,
@@ -131,7 +144,8 @@ export function buildFullCourse(): CourseDefinition {
       const lobe = Math.pow(Math.sin(Math.PI * u), 0.75) * (3.6 + 1.4 * Math.sin(Math.PI * u * 2));
       return sign * Math.max(0.3, Math.abs(lobe));
     },
-    (lane, i, n) => hslToHex(lane === 0 ? 330 + (i / n) * 25 : 345 - (i / n) * 25, 0.9, 0.62),
+    (lane, i, n) =>
+      studioGradientColor(i / n, lane === 0 ? [0xc98484, 0xf4efe6] : [0xf4efe6, 0xc98484]),
     heartSplitId,
   );
 
@@ -149,11 +163,12 @@ export function buildFullCourse(): CourseDefinition {
     durationMs: 3800,
   });
 
-  const z2Bridge1 = b.addStraight(heart.endPos, heart.endYaw, 2.0, () => 0xf43f5e, heart.lastId, {
+  const z2Bridge1 = b.addStraight(heart.endPos, heart.endYaw, 2.0, () => 0xc98484, heart.lastId, {
     includeStart: false,
   });
 
-  // 4-lane Synchronized Wave (x: +18 -> +54 at z = -40)
+  // 4-lane Synchronized Wave (x: +18 -> +54 at z = -40): Slate, Sage, Warm Sand, Dusty Terracotta
+  const wave4Palette = [0x5c728a, 0x7e9988, 0xd8c3a5, 0xc28672] as const;
   const wave4 = b.addMultiLaneSection(
     z2Bridge1.endPos,
     Math.PI / 2,
@@ -163,7 +178,7 @@ export function buildFullCourse(): CourseDefinition {
       const base = [-5.4, -1.8, 1.8, 5.4][lane];
       return base + 1.5 * Math.sin(u * Math.PI * 4);
     },
-    (lane, i, n) => hslToHex(lane * 65 + (i / n) * 80, 0.9, 0.58),
+    (lane) => wave4Palette[lane],
     z2Bridge1.lastId,
   );
 
@@ -171,10 +186,11 @@ export function buildFullCourse(): CourseDefinition {
 
   // 180° U-turn from (54, 0, -40) facing +X -> (54, 0, -24) facing -X
   const z2Turn1 = b.addArc(wave4.endPos, wave4.endYaw, 8.0, -Math.PI, (i, n) =>
-    rainbowColor(i / n, 40),
+    studioGradientColor(i / n, [0xc28672, 0xf3eee6]),
   wave4.lastId);
 
-  // 4-lane Nested Diamond Cross (x: +54 -> +4 at z = -24, heading -X)
+  // 4-lane Nested Diamond Cross (x: +54 -> +4 at z = -24, heading -X): Ivory / Warm Gray / Slate / Charcoal
+  const diamondPalette = [0xf3eee6, 0xb8c0c8, 0x64748b, 0x3d4654] as const;
   const diamond4 = b.addMultiLaneSection(
     z2Turn1.endPos,
     z2Turn1.endYaw,
@@ -185,8 +201,7 @@ export function buildFullCourse(): CourseDefinition {
       const scale = [-7.0, -2.9, 2.9, 7.0][lane];
       return scale * tent;
     },
-    (lane, i, n) =>
-      paletteColor([0x06b6d4, 0x3b82f6, 0x8b5cf6, 0xec4899], lane + Math.floor((i / n) * 4)),
+    (lane) => diamondPalette[lane],
     z2Turn1.lastId,
   );
 
@@ -199,10 +214,10 @@ export function buildFullCourse(): CourseDefinition {
 
   // 180° U-turn from (4, 0, -24) facing -X -> (4, 0, -10) facing +X
   const z2Turn2 = b.addArc(diamond4.endPos, diamond4.endYaw, 7.0, Math.PI, (i, n) =>
-    rainbowColor(i / n, 120),
+    studioGradientColor(i / n, [0x64748b, 0xf4efe6]),
   diamond4.lastId);
 
-  // 12-lane Grand Parallel Ribbon (x: +4 -> +54 at z = -10, heading +X)
+  // 12-lane Grand Parallel Ribbon (x: +4 -> +54 at z = -10, heading +X): serene slate-to-ivory ombre
   const fan12 = b.addMultiLaneSection(
     z2Turn2.endPos,
     z2Turn2.endYaw,
@@ -212,7 +227,7 @@ export function buildFullCourse(): CourseDefinition {
       const spread = (lane - 5.5) * 1.1;
       return spread + 0.55 * Math.sin(u * Math.PI * 3);
     },
-    (lane, i, n) => hslToHex(lane * 28 + (i / n) * 90, 0.9, 0.56),
+    (lane) => hslToHex(205 + lane * 2, 0.24, 0.42 + (lane / 11) * 0.42),
     z2Turn2.lastId,
   );
 
@@ -230,7 +245,7 @@ export function buildFullCourse(): CourseDefinition {
     fan12.endYaw,
     [58, 0, -2],
     0,
-    (i, n) => rainbowColor(i / n, 240),
+    (i, n) => studioGradientColor(i / n, [0xf4efe6, 0xcba16a]),
     fan12.lastId,
   );
   tailId = z2Exit.lastId;
@@ -269,7 +284,7 @@ export function buildFullCourse(): CourseDefinition {
       stepRun: 0.52,
       bridgeLength: 22,
       rampLength: 14,
-      colorFn: (i) => paletteColor([0xf59e0b, 0xfbbf24, 0x38bdf8, 0x0ea5e9], i),
+      colorFn: (i) => paletteColor(ZONE3_PALETTE, i),
     },
     tailId,
   );
@@ -277,19 +292,19 @@ export function buildFullCourse(): CourseDefinition {
 
   b.addHappeningCandidate(bridge.ids[Math.floor(bridge.ids.length * 0.5)]);
 
-  // 4-pass scenic serpentine return in x: +40..+54, z: +4..+48
+  // Scenic serpentine return in x: +40..+54, z: +4..+48
   let z3Pos = bridge.endPos;
   let z3Yaw = bridge.endYaw;
   for (let p = 0; p < 5; p++) {
     const sign = p % 2 === 0 ? -1 : 1;
     const t = b.addArc(z3Pos, z3Yaw, 1.35, sign * Math.PI, (i, n) =>
-      rainbowColor(i / n, 60 + p * 35),
+      studioGradientColor(i / n, ZONE3_PALETTE),
     tailId);
     const leg = b.addStraight(
       t.endPos,
       t.endYaw,
       38,
-      (i, n) => rainbowColor(i / n, 80 + p * 35),
+      (i, n) => studioGradientColor(i / n, [ZONE3_PALETTE[p % 3], ZONE3_PALETTE[(p + 1) % 3]]),
       t.lastId,
       { includeStart: false },
     );
@@ -303,7 +318,7 @@ export function buildFullCourse(): CourseDefinition {
     z3Yaw,
     [28, 0, 2],
     0,
-    (i, n) => rainbowColor(i / n, 260),
+    (i, n) => studioGradientColor(i / n, ZONE4_PALETTE),
     tailId,
   );
   tailId = z3ToZ4.lastId;
@@ -337,7 +352,7 @@ export function buildFullCourse(): CourseDefinition {
     z3ToZ4.endPos,
     tailId,
     'gimmick-ball-run-1',
-    (i, n) => hslToHex(190 + (i / Math.max(1, n)) * 60, 0.88, 0.56),
+    (i, n) => studioGradientColor(i / Math.max(1, n), ZONE4_PALETTE),
   );
 
   const z4MidSlalom = b.addSlalom(
@@ -346,7 +361,7 @@ export function buildFullCourse(): CourseDefinition {
     12,
     2.2,
     1.0,
-    (i, n) => rainbowColor(i / n, 30),
+    (i, n) => studioGradientColor(i / n, ZONE4_PALETTE),
     ballRun.lastId,
   );
 
@@ -368,23 +383,23 @@ export function buildFullCourse(): CourseDefinition {
     z4MidSlalom.endPos,
     z4MidSlalom.lastId,
     'gimmick-seesaw-1',
-    (i, n) => hslToHex(30 + (i / Math.max(1, n)) * 40, 0.9, 0.56),
+    (i, n) => studioGradientColor(i / Math.max(1, n), [0xe3d6c0, 0x5e768e]),
   );
 
-  // 6-pass rainbow run across x: +26..+12, z: +10..+48 before entering Zone 5 spiral
+  // 6-pass run across x: +26..+12, z: +10..+48 before entering Zone 5 spiral
   let z4Pos = seesaw.endPos;
   let z4Yaw = seesaw.endYaw;
   tailId = seesaw.lastId;
   for (let p = 0; p < 6; p++) {
     const sign = p % 2 === 0 ? -1 : 1;
     const t = b.addArc(z4Pos, z4Yaw, 1.15, sign * Math.PI, (i, n) =>
-      rainbowColor(i / n, 100 + p * 40),
+      studioGradientColor(i / n, ZONE4_PALETTE),
     tailId);
     const leg = b.addStraight(
       t.endPos,
       t.endYaw,
       32,
-      (i, n) => rainbowColor(i / n, 120 + p * 40),
+      (i, n) => studioGradientColor(i / n, [ZONE4_PALETTE[p % 3], ZONE4_PALETTE[(p + 1) % 3]]),
       t.lastId,
       { includeStart: false },
     );
@@ -402,7 +417,7 @@ export function buildFullCourse(): CourseDefinition {
     z4Yaw,
     [7.5, 0, 22 + DOMINO_STEP],
     Math.PI,
-    (i, n) => rainbowColor(i / n, 300),
+    (i, n) => studioGradientColor(i / n, [0x46505e, 0xf4efe6]),
     tailId,
   );
   tailId = z4ToZ5.lastId;
@@ -442,7 +457,7 @@ export function buildFullCourse(): CourseDefinition {
       startAngle: 0,
       clockwise: false,
       gimmickId: 'gimmick-tower-1',
-      colorFn: (i, n) => hslToHex((i / n) * 720, 0.9, 0.56),
+      colorFn: (i, n) => studioGradientColor(i / n, ZONE5_SPIRAL_PALETTE),
       towerLayers: 12,
       towerRadius: 1.05,
     },
@@ -478,7 +493,7 @@ export function buildFullCourse(): CourseDefinition {
     spiral.endYaw,
     muralLead.pos,
     muralLead.yaw,
-    (i, n) => rainbowColor(i / n, 10),
+    (i, n) => studioGradientColor(i / n, STUDIO_CONNECTOR_PALETTE),
     spiral.lastId,
   );
   tailId = z5ToZ6.lastId;
@@ -497,7 +512,7 @@ export function buildFullCourse(): CourseDefinition {
   const mural = b.addMural(muralCenter, FUJI_SAKURA_MURAL, tailId, {
     entryCol: 32,
     confettiGimmickId: 'gimmick-confetti-1',
-    frameColor: 0x0f172a,
+    frameColor: 0x28313e,
   });
 
   b.addCameraCue({
