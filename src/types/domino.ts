@@ -6,6 +6,8 @@ export type ShowMode = 'perfect' | 'happening';
 
 export type AudioMode = 'full' | 'domino_only' | 'mute';
 
+export type SceneryTheme = 'day' | 'sunset' | 'night';
+
 export type PlaybackPhase =
   | 'ready'
   | 'running'

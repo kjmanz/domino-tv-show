@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CourseProp } from '../../types/domino';
+import type { CourseProp, SceneryTheme } from '../../types/domino';
 
 export interface VenueBounds {
   minX: number;
@@ -44,12 +44,11 @@ export class VenueBuilder {
   private bounds: VenueBounds = { ...DEFAULT_BOUNDS };
   private floorMesh: THREE.Mesh | null = null;
   private courtOverlayMesh: THREE.Mesh | null = null;
-  private apronMesh: THREE.Mesh | null = null;
 
   private woodTexture: THREE.CanvasTexture;
   private courtTexture: THREE.CanvasTexture;
-  private bannerTexture: THREE.CanvasTexture;
 
+  private activeLightOffset: [number, number, number] = [38, 58, 34];
   private readonly shadowExtent = 68; // half-width of shadow frustum (~136m total)
   private readonly shadowMapSize = 2048;
 
@@ -59,17 +58,17 @@ export class VenueBuilder {
       this.bounds = { ...initialBounds };
     }
 
-    // 1. Studio Lighting (bright Japanese TV-special gymnasium)
-    this.hemiLight = new THREE.HemisphereLight(0xfffaf0, 0xd8bea0, 1.1);
+    // 1. Open-air sunlit exhibition lighting
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0xcab59c, 1.05);
     this.hemiLight.position.set(0, 45, 0);
     this.group.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff7ea, 1.65);
-    this.keyLight.position.set(36, 56, 32);
+    this.keyLight = new THREE.DirectionalLight(0xfff7e8, 1.7);
+    this.keyLight.position.set(38, 58, 34);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(this.shadowMapSize, this.shadowMapSize);
     this.keyLight.shadow.camera.near = 5;
-    this.keyLight.shadow.camera.far = 160;
+    this.keyLight.shadow.camera.far = 190;
     this.keyLight.shadow.camera.left = -this.shadowExtent;
     this.keyLight.shadow.camera.right = this.shadowExtent;
     this.keyLight.shadow.camera.top = this.shadowExtent;
@@ -86,8 +85,7 @@ export class VenueBuilder {
     // 2. Procedural textures
     this.woodTexture = this.createWoodPlankTexture();
     this.courtTexture = this.createCourtLinesTexture();
-    this.bannerTexture = this.createStudioBannerTexture();
-    this.disposables.push(this.woodTexture, this.courtTexture, this.bannerTexture);
+    this.disposables.push(this.woodTexture, this.courtTexture);
 
     // 3. Static sub-groups
     this.group.add(this.floorGroup);
@@ -97,8 +95,48 @@ export class VenueBuilder {
     this.rebuildEnvironment();
   }
 
+  public setSceneryTheme(theme: SceneryTheme): void {
+    if (theme === 'day') {
+      this.keyLight.color.setHex(0xfff7e8);
+      this.keyLight.intensity = 1.7;
+      this.activeLightOffset = [38, 58, 34];
+      this.hemiLight.color.setHex(0xdbeafe);
+      this.hemiLight.groundColor.setHex(0xcab59c);
+      this.hemiLight.intensity = 1.05;
+      this.fillLight.color.setHex(0xdcebff);
+      this.fillLight.intensity = 0.58;
+    } else if (theme === 'sunset') {
+      this.keyLight.color.setHex(0xffb574);
+      this.keyLight.intensity = 1.85;
+      this.activeLightOffset = [62, 24, 38];
+      this.hemiLight.color.setHex(0xffd6b3);
+      this.hemiLight.groundColor.setHex(0x6b5b7a);
+      this.hemiLight.intensity = 0.95;
+      this.fillLight.color.setHex(0x93a8d4);
+      this.fillLight.intensity = 0.55;
+    } else {
+      // 'night'
+      this.keyLight.color.setHex(0xbfd8ff);
+      this.keyLight.intensity = 1.05;
+      this.activeLightOffset = [30, 52, -32];
+      this.hemiLight.color.setHex(0x3b537a);
+      this.hemiLight.groundColor.setHex(0x283244);
+      this.hemiLight.intensity = 0.78;
+      this.fillLight.color.setHex(0xffcb8c);
+      this.fillLight.intensity = 0.45;
+    }
+
+    const tx = this.keyLight.target.position.x;
+    const tz = this.keyLight.target.position.z;
+    this.keyLight.position.set(
+      tx + this.activeLightOffset[0],
+      this.activeLightOffset[1],
+      tz + this.activeLightOffset[2]
+    );
+  }
+
   /**
-   * Adjusts venue size, perimeter barriers, trusses, and shadow focus for a course.
+   * Adjusts venue size, perimeter curbs, and shadow focus for a course.
    */
   public fitToBounds(bounds: VenueBounds): void {
     this.bounds = { ...bounds };
@@ -119,7 +157,11 @@ export class VenueBuilder {
 
     this.keyLight.target.position.set(snappedX, 0, snappedZ);
     this.keyLight.target.updateMatrixWorld();
-    this.keyLight.position.set(snappedX + 36, 56, snappedZ + 32);
+    this.keyLight.position.set(
+      snappedX + this.activeLightOffset[0],
+      this.activeLightOffset[1],
+      snappedZ + this.activeLightOffset[2]
+    );
   }
 
   /**
@@ -397,9 +439,8 @@ export class VenueBuilder {
     // Update wood plank tiling density (~8m per repeat)
     this.woodTexture.repeat.set(Math.max(8, Math.round(width / 9)), Math.max(8, Math.round(depth / 9)));
 
-    // Main gymnasium maple floor
-    const floorGeo = new THREE.PlaneGeometry(width, depth);
-    floorGeo.rotateX(-Math.PI * 0.5);
+    // Warm sunlit maple wooden exhibition terrace (top exactly at y = 0)
+    const floorGeo = new THREE.BoxGeometry(width, 0.04, depth);
     const floorMat = new THREE.MeshStandardMaterial({
       map: this.woodTexture,
       roughness: 0.72,
@@ -407,180 +448,94 @@ export class VenueBuilder {
     });
     this.disposables.push(floorGeo, floorMat);
     this.floorMesh = new THREE.Mesh(floorGeo, floorMat);
-    this.floorMesh.position.set(cx, 0, cz);
+    this.floorMesh.position.set(cx, -0.02, cz);
     this.floorMesh.receiveShadow = true;
     this.floorGroup.add(this.floorMesh);
 
-    // Court lines overlay just above wood floor
+    // Subtle court markings just above wood terrace
     const courtGeo = new THREE.PlaneGeometry(width * 0.94, depth * 0.94);
     courtGeo.rotateX(-Math.PI * 0.5);
     const courtMat = new THREE.MeshBasicMaterial({
       map: this.courtTexture,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.12,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
     this.disposables.push(courtGeo, courtMat);
     this.courtOverlayMesh = new THREE.Mesh(courtGeo, courtMat);
-    this.courtOverlayMesh.position.set(cx, 0.005, cz);
+    this.courtOverlayMesh.position.set(cx, 0.004, cz);
     this.floorGroup.add(this.courtOverlayMesh);
 
-    // Surrounding studio rubber apron outside the wood court
-    const apronGeo = new THREE.PlaneGeometry(width + 180, depth + 180);
-    apronGeo.rotateX(-Math.PI * 0.5);
-    const apronMat = new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      roughness: 0.92,
+    // Clean natural limestone promenade border (+8m wide around wood terrace)
+    const promW = width + 16;
+    const promD = depth + 16;
+    const promGeo = new THREE.BoxGeometry(promW, 0.24, promD);
+    const promMat = new THREE.MeshStandardMaterial({
+      color: 0xdcd6c9,
+      roughness: 0.88,
       metalness: 0.02,
     });
-    this.disposables.push(apronGeo, apronMat);
-    this.apronMesh = new THREE.Mesh(apronGeo, apronMat);
-    this.apronMesh.position.set(cx, -0.04, cz);
-    this.apronMesh.receiveShadow = true;
-    this.floorGroup.add(this.apronMesh);
+    this.disposables.push(promGeo, promMat);
+    const promenade = new THREE.Mesh(promGeo, promMat);
+    promenade.position.set(cx, -0.145, cz);
+    promenade.receiveShadow = true;
+    this.floorGroup.add(promenade);
 
-    this.buildPerimeterBarriers(cx, cz, width, depth);
-    this.buildOverheadTrusses(cx, cz, width, depth);
+    this.buildPerimeterCurbs(cx, cz, promW, promD);
   }
 
-  private buildPerimeterBarriers(cx: number, cz: number, width: number, depth: number): void {
-    const barrierH = 1.65;
-    const barrierT = 0.45;
+  private buildPerimeterCurbs(cx: number, cz: number, promW: number, promD: number): void {
+    const baseH = 0.34;
+    const railH = 0.18;
+    const curbT = 0.42;
 
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.55,
-      metalness: 0.35,
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0xd5cec0,
+      roughness: 0.86,
+      metalness: 0.02,
     });
-    const bannerMat = new THREE.MeshStandardMaterial({
-      map: this.bannerTexture,
-      roughness: 0.45,
-      metalness: 0.05,
+    const cedarMat = new THREE.MeshStandardMaterial({
+      color: 0x7c5c44,
+      roughness: 0.72,
+      metalness: 0.04,
     });
-    const standMat = new THREE.MeshStandardMaterial({
-      color: 0x94a3b8,
-      roughness: 0.78,
-      metalness: 0.1,
-    });
-    this.disposables.push(frameMat, bannerMat, standMat);
+    this.disposables.push(stoneMat, cedarMat);
 
-    // Four perimeter padded studio boards
-    const nsGeo = new THREE.BoxGeometry(width + barrierT * 2, barrierH, barrierT);
-    const ewGeo = new THREE.BoxGeometry(barrierT, barrierH, depth);
-    this.disposables.push(nsGeo, ewGeo);
+    const nsStoneGeo = new THREE.BoxGeometry(promW + curbT * 2, baseH, curbT);
+    const ewStoneGeo = new THREE.BoxGeometry(curbT, baseH, promD);
+    const nsRailGeo = new THREE.BoxGeometry(promW + curbT * 2.1, railH, curbT * 1.15);
+    const ewRailGeo = new THREE.BoxGeometry(curbT * 1.15, railH, promD);
+    this.disposables.push(nsStoneGeo, ewStoneGeo, nsRailGeo, ewRailGeo);
 
-    const northWall = new THREE.Mesh(nsGeo, [frameMat, frameMat, frameMat, frameMat, bannerMat, frameMat]);
-    northWall.position.set(cx, barrierH * 0.5, cz - depth * 0.5 - barrierT * 0.5);
-    northWall.castShadow = true;
-    northWall.receiveShadow = true;
+    const halfW = promW * 0.5 + curbT * 0.5;
+    const halfD = promD * 0.5 + curbT * 0.5;
+    const baseY = -0.02 + baseH * 0.5;
+    const railY = -0.02 + baseH + railH * 0.5;
 
-    const southWall = new THREE.Mesh(nsGeo, [frameMat, frameMat, frameMat, frameMat, frameMat, bannerMat]);
-    southWall.position.set(cx, barrierH * 0.5, cz + depth * 0.5 + barrierT * 0.5);
-    southWall.castShadow = true;
-    southWall.receiveShadow = true;
+    for (const sign of [-1, 1]) {
+      const nsBase = new THREE.Mesh(nsStoneGeo, stoneMat);
+      nsBase.position.set(cx, baseY, cz + sign * halfD);
+      nsBase.castShadow = true;
+      nsBase.receiveShadow = true;
 
-    const westWall = new THREE.Mesh(ewGeo, [bannerMat, frameMat, frameMat, frameMat, frameMat, frameMat]);
-    westWall.position.set(cx - width * 0.5 - barrierT * 0.5, barrierH * 0.5, cz);
-    westWall.castShadow = true;
-    westWall.receiveShadow = true;
+      const nsRail = new THREE.Mesh(nsRailGeo, cedarMat);
+      nsRail.position.set(cx, railY, cz + sign * halfD);
+      nsRail.castShadow = true;
+      nsRail.receiveShadow = true;
 
-    const eastWall = new THREE.Mesh(ewGeo, [frameMat, bannerMat, frameMat, frameMat, frameMat, frameMat]);
-    eastWall.position.set(cx + width * 0.5 + barrierT * 0.5, barrierH * 0.5, cz);
-    eastWall.castShadow = true;
-    eastWall.receiveShadow = true;
+      const ewBase = new THREE.Mesh(ewStoneGeo, stoneMat);
+      ewBase.position.set(cx + sign * halfW, baseY, cz);
+      ewBase.castShadow = true;
+      ewBase.receiveShadow = true;
 
-    this.perimeterGroup.add(northWall, southWall, westWall, eastWall);
+      const ewRail = new THREE.Mesh(ewRailGeo, cedarMat);
+      ewRail.position.set(cx + sign * halfW, railY, cz);
+      ewRail.castShadow = true;
+      ewRail.receiveShadow = true;
 
-    // Background tiered studio spectator / gallery risers on North & East/West edges for depth
-    const riserSteps = 3;
-    for (let i = 0; i < riserSteps; i++) {
-      const stepH = 1.4;
-      const stepD = 3.2;
-      const y = stepH * (i + 0.5);
-      const offsetZ = depth * 0.5 + 4.5 + i * stepD;
-      const riserGeo = new THREE.BoxGeometry(width * 0.82, stepH, stepD);
-      this.disposables.push(riserGeo);
-
-      const northRiser = new THREE.Mesh(riserGeo, standMat);
-      northRiser.position.set(cx, y, cz - offsetZ);
-      northRiser.receiveShadow = true;
-      this.perimeterGroup.add(northRiser);
-    }
-
-    // Corner studio camera/lighting towers
-    const cornerH = Math.max(22, Math.min(46, Math.max(width, depth) * 0.2)) + 1;
-    const towerGeo = new THREE.BoxGeometry(1.8, cornerH, 1.8);
-    const towerMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.4,
-      metalness: 0.7,
-    });
-    this.disposables.push(towerGeo, towerMat);
-
-    const corners: Array<[number, number]> = [
-      [cx - width * 0.5 - 2.2, cz - depth * 0.5 - 2.2],
-      [cx + width * 0.5 + 2.2, cz - depth * 0.5 - 2.2],
-      [cx - width * 0.5 - 2.2, cz + depth * 0.5 + 2.2],
-      [cx + width * 0.5 + 2.2, cz + depth * 0.5 + 2.2],
-    ];
-    for (const [tx, tz] of corners) {
-      const tower = new THREE.Mesh(towerGeo, towerMat);
-      tower.position.set(tx, cornerH * 0.5, tz);
-      this.perimeterGroup.add(tower);
-    }
-  }
-
-  private buildOverheadTrusses(cx: number, cz: number, width: number, depth: number): void {
-    const trussHeight = Math.max(22, Math.min(46, Math.max(width, depth) * 0.2));
-    const trussMat = new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.35,
-      metalness: 0.78,
-    });
-    const housingMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.4,
-      metalness: 0.7,
-    });
-    const lampMat = new THREE.MeshStandardMaterial({
-      color: 0xfffbeb,
-      emissive: 0xfff3c4,
-      emissiveIntensity: 1.6,
-      roughness: 0.2,
-    });
-    this.disposables.push(trussMat, housingMat, lampMat);
-
-    const beamGeo = new THREE.BoxGeometry(width + 6, 0.9, 1.1);
-    const housingGeo = new THREE.BoxGeometry(1.9, 0.55, 1.3);
-    const lampGeo = new THREE.PlaneGeometry(1.6, 0.95);
-    lampGeo.rotateX(Math.PI * 0.5);
-    this.disposables.push(beamGeo, housingGeo, lampGeo);
-
-    const beamCount = 4;
-    for (let i = 0; i < beamCount; i++) {
-      const t = (i + 0.5) / beamCount - 0.5;
-      const z = cz + t * depth * 0.82;
-
-      const beam = new THREE.Mesh(beamGeo, trussMat);
-      beam.position.set(cx, trussHeight, z);
-      this.trussGroup.add(beam);
-
-      // Hang 5 studio LED banks per truss beam
-      const lampCount = 5;
-      for (let j = 0; j < lampCount; j++) {
-        const lt = (j + 0.5) / lampCount - 0.5;
-        const x = cx + lt * width * 0.82;
-
-        const housing = new THREE.Mesh(housingGeo, housingMat);
-        housing.position.set(x, trussHeight - 0.75, z);
-        this.trussGroup.add(housing);
-
-        const lens = new THREE.Mesh(lampGeo, lampMat);
-        lens.position.set(x, trussHeight - 1.04, z);
-        this.trussGroup.add(lens);
-      }
+      this.perimeterGroup.add(nsBase, nsRail, ewBase, ewRail);
     }
   }
 
@@ -703,48 +658,6 @@ export class VenueBuilder {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
-    return tex;
-  }
-
-  private createStudioBannerTexture(): THREE.CanvasTexture {
-    const w = 1024;
-    const h = 128;
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d')!;
-
-    // Minimalist dark-slate & warm-wood architectural studio surround
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#273244');
-    grad.addColorStop(0.5, '#1e293b');
-    grad.addColorStop(1, '#17202e');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle warm oak top molding & brushed brass lower trim
-    ctx.fillStyle = '#a88356';
-    ctx.fillRect(0, 0, w, 12);
-    ctx.fillStyle = '#b68d52';
-    ctx.fillRect(0, 12, w, 3);
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(0, h - 10, w, 10);
-
-    // Clean architectural panel seams
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-    ctx.lineWidth = 2;
-    for (let x = 128; x < w; x += 128) {
-      ctx.beginPath();
-      ctx.moveTo(x, 16);
-      ctx.lineTo(x, h - 10);
-      ctx.stroke();
-    }
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.repeat.set(4, 1);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
     return tex;
   }
 

@@ -14,7 +14,7 @@ export function StartOverlay() {
   const chargePct = Math.round(Math.max(0, Math.min(1, pushCharge)) * 100);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-20 flex flex-col items-center gap-2 px-4 sm:bottom-28">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4 pb-36 sm:pb-36">
       {chargePct > 0 && (
         <div className="h-1.5 w-44 overflow-hidden rounded-full bg-slate-950/70 ring-1 ring-white/15 backdrop-blur-sm">
           <div

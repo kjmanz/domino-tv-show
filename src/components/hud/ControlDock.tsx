@@ -12,7 +12,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useBroadcastStore } from '../../store/useBroadcastStore';
-import type { AudioMode, CameraMode, CameraSettings } from '../../types/domino';
+import type {
+  AudioMode,
+  CameraMode,
+  CameraSettings,
+  SceneryTheme,
+} from '../../types/domino';
 import {
   formatNumber,
   formatProgressPercent,
@@ -24,6 +29,12 @@ const CAMERA_OPTIONS: Array<{ mode: CameraMode; label: string }> = [
   { mode: 'drone', label: '追従' },
   { mode: 'overhead', label: '俯瞰' },
   { mode: 'orbit', label: '自由' },
+];
+
+const SCENERY_OPTIONS: Array<{ theme: SceneryTheme; label: string }> = [
+  { theme: 'day', label: '昼' },
+  { theme: 'sunset', label: '夕暮れ' },
+  { theme: 'night', label: '夜' },
 ];
 
 const SPEED_PRESETS = [0.5, 1, 2, 4] as const;
@@ -162,6 +173,8 @@ export function ControlDock() {
   const resetCameraSettings = useBroadcastStore((s) => s.resetCameraSettings);
   const audioMode = useBroadcastStore((s) => s.audioMode);
   const setAudioMode = useBroadcastStore((s) => s.setAudioMode);
+  const sceneryTheme = useBroadcastStore((s) => s.sceneryTheme);
+  const setSceneryTheme = useBroadcastStore((s) => s.setSceneryTheme);
   const playbackSpeed = useBroadcastStore((s) => s.playbackSpeed);
   const setPlaybackSpeed = useBroadcastStore((s) => s.setPlaybackSpeed);
   const zones = useBroadcastStore((s) => s.zones);
@@ -364,8 +377,34 @@ export function ControlDock() {
               })}
             </div>
 
-            {/* Auto Slow-Mo toggle */}
+            {/* Scenery Theme 3-pill selector */}
             <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5">
+              <span className="text-[11px] font-medium text-slate-200">
+                風景
+              </span>
+              <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-white/5 p-0.5">
+                {SCENERY_OPTIONS.map((opt) => {
+                  const active = sceneryTheme === opt.theme;
+                  return (
+                    <button
+                      key={opt.theme}
+                      type="button"
+                      onClick={() => setSceneryTheme(opt.theme)}
+                      className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                        active
+                          ? 'bg-amber-300 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Auto Slow-Mo toggle */}
+            <div className="mt-2.5 flex items-center justify-between border-t border-white/10 pt-2.5">
               <span className="text-[11px] font-medium text-slate-200">
                 自動スロー
               </span>

@@ -10,8 +10,10 @@ import type {
   BroadcastEvent,
   CourseDefinition,
   DominoInstance,
+  SceneryTheme,
 } from '../../types/domino';
 import { LandmarkBuilder } from './LandmarkBuilder';
+import { SceneryBuilder } from './SceneryBuilder';
 import { VenueBuilder } from './VenueBuilder';
 
 const TELEMETRY_INTERVAL_MS = 80;
@@ -322,10 +324,10 @@ export function DominoCanvas() {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xe8edf3);
-    scene.fog = new THREE.FogExp2(0xe8edf3, 0.0013);
+    scene.background = new THREE.Color(0xdce8f4);
+    scene.fog = new THREE.FogExp2(0xdce8f4, 0.00105);
 
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.2, 720);
+    const camera = new THREE.PerspectiveCamera(48, width / height, 0.2, 1200);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
@@ -371,12 +373,34 @@ export function DominoCanvas() {
     stallBeacon.visible = false;
     scene.add(stallBeacon);
 
-    // 4. Venue, Landmarks, Audio, Course & Engine state
+    // 4. Venue, Scenery, Landmarks, Audio, Course & Engine state
     const venue = new VenueBuilder();
     scene.add(venue.group);
 
+    const scenery = new SceneryBuilder();
+    scene.add(scenery.group);
+
     const landmarkBuilder = new LandmarkBuilder();
     scene.add(landmarkBuilder.group);
+
+    const applySceneryTheme = (theme: SceneryTheme) => {
+      venue.setSceneryTheme(theme);
+      scenery.setTheme(theme);
+      if (theme === 'day') {
+        scene.background = new THREE.Color(0xdce8f4);
+        scene.fog = new THREE.FogExp2(0xdce8f4, 0.00105);
+        renderer.toneMappingExposure = 1.05;
+      } else if (theme === 'sunset') {
+        scene.background = new THREE.Color(0xf0c29e);
+        scene.fog = new THREE.FogExp2(0xf0c29e, 0.00115);
+        renderer.toneMappingExposure = 1.08;
+      } else {
+        scene.background = new THREE.Color(0x162033);
+        scene.fog = new THREE.FogExp2(0x162033, 0.0011);
+        renderer.toneMappingExposure = 0.98;
+      }
+    };
+    applySceneryTheme(initialStore.sceneryTheme);
 
     const audioEngine = new AudioEngine();
     audioEngine.setMode(initialStore.audioMode);
@@ -521,6 +545,7 @@ export function DominoCanvas() {
       activeCourse = course;
       venue.fitToBounds(course.bounds);
       venue.buildCourseProps(course.props);
+      scenery.fitToBounds(course.bounds);
       landmarkBuilder.buildLandmarks(course.landmarks ?? []);
       rebuildDominoMesh(course);
 
@@ -651,6 +676,9 @@ export function DominoCanvas() {
       }
       if (state.audioMode !== prevState.audioMode) {
         audioEngine.setMode(state.audioMode);
+      }
+      if (state.sceneryTheme !== prevState.sceneryTheme) {
+        applySceneryTheme(state.sceneryTheme);
       }
       if (state.phase !== prevState.phase) {
         const enginePhase = engine.getPhase();
@@ -936,6 +964,9 @@ export function DominoCanvas() {
         step.phase === 'running' ? engine.getActiveFallingCount() : 0
       );
 
+      // Scenery (drifting clouds & sakura petals)
+      scenery.update(rawDt);
+
       // Camera & crisp shadow focus
       cameraDirector.update(rawDt, {
         phase: step.phase,
@@ -978,6 +1009,7 @@ export function DominoCanvas() {
       controls.dispose();
       audioEngine.dispose();
       landmarkBuilder.dispose();
+      scenery.dispose();
       venue.dispose();
       disposeGimmickVisuals(scene, gimmickVisuals);
 

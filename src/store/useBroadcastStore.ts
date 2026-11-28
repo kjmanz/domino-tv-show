@@ -7,6 +7,7 @@ import {
   type CommentaryCue,
   type EngineCommandHandlers,
   type PlaybackPhase,
+  type SceneryTheme,
   type ShowMode,
   type ZoneDefinition,
 } from '../types/domino';
@@ -43,6 +44,7 @@ export interface BroadcastState {
   cameraSettings: CameraSettings;
   showMode: ShowMode;
   audioMode: AudioMode;
+  sceneryTheme: SceneryTheme;
   playbackSpeed: number;
   hudVisible: boolean;
 
@@ -66,6 +68,7 @@ export interface BroadcastState {
   resetCameraSettings: () => void;
   setShowMode: (showMode: ShowMode) => void;
   setAudioMode: (audioMode: AudioMode) => void;
+  setSceneryTheme: (sceneryTheme: SceneryTheme) => void;
   setPlaybackSpeed: (speed: number) => void;
   toggleHud: (visible?: boolean) => void;
   setPhase: (phase: PlaybackPhase) => void;
@@ -91,6 +94,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   cameraSettings: { ...DEFAULT_CAMERA_SETTINGS },
   showMode: 'perfect',
   audioMode: 'domino_only',
+  sceneryTheme: 'day',
   playbackSpeed: 1.0,
   hudVisible: true,
 
@@ -125,6 +129,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     set({ cameraSettings: { ...DEFAULT_CAMERA_SETTINGS } }),
   setShowMode: (showMode) => set({ showMode }),
   setAudioMode: (audioMode) => set({ audioMode }),
+  setSceneryTheme: (sceneryTheme) => set({ sceneryTheme }),
   setPlaybackSpeed: (speed) =>
     set({
       playbackSpeed: Number.isFinite(speed) ? clamp(speed, 0.2, 4.0) : 1.0,
