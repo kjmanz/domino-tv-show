@@ -1,6 +1,29 @@
 export type DominoState = 'standing' | 'falling' | 'fallen';
 
-export type CameraMode = 'tv' | 'drone' | 'overhead' | 'orbit';
+export type CameraMode = 'tv' | 'drone' | 'overhead' | 'orbit' | 'fpv';
+
+export type PipMode = 'overview' | 'next_monument';
+
+export interface PipViewportConfig {
+  width: number;
+  height: number;
+  top: number;
+  right: number;
+}
+
+export const PIP_DESKTOP = {
+  width: 256,
+  height: 144,
+  top: 64,
+  right: 16,
+} as const satisfies PipViewportConfig;
+
+export const PIP_MOBILE = {
+  width: 168,
+  height: 96,
+  top: 56,
+  right: 12,
+} as const satisfies PipViewportConfig;
 
 export type ShowMode = 'perfect' | 'happening';
 
@@ -108,7 +131,8 @@ export type PitagoraSoundKind =
   | 'pendulum_clack'
   | 'cart_launch'
   | 'flag_pop'
-  | 'helix_tick';
+  | 'helix_tick'
+  | 'amplifier_thump';
 
 export interface GimmickDefinition {
   id: string;
@@ -120,7 +144,8 @@ export interface GimmickDefinition {
     | 'xylophone_run'
     | 'pendulum_relay'
     | 'rolling_cart'
-    | 'marble_helix';
+    | 'marble_helix'
+    | 'domino_amplifier';
   triggerDominoId: number;
   targetDominoId?: number;
   origin: [number, number, number];
@@ -134,6 +159,9 @@ export interface GimmickDefinition {
   flagLabel?: string;
   helixRadius?: number;
   helixTurns?: number;
+  xylophoneNotes?: number[];
+  amplifierSteps?: number;
+  amplifierMaxScale?: number;
 }
 
 export type LandmarkType =
@@ -198,6 +226,54 @@ export interface CoursePresetMeta {
   approxDominoes: number;
   estimatedDurationSec: number;
   badge: string;
+  monumentBlocks?: number;
+}
+
+export interface ZoneProgressRange {
+  zoneId: string;
+  index: number;
+  name: string;
+  startRatio: number;
+  endRatio: number;
+}
+
+export interface MonumentStats {
+  collapsedBlocks: number;
+  totalBlocks: number;
+  collapsedMonuments: number;
+  totalMonuments: number;
+}
+
+export type EditorStampType =
+  | 'branch'
+  | 'stair'
+  | 'xylophone'
+  | 'ball_run'
+  | 'domino_amplifier'
+  | 'monument'
+  | 'mural';
+
+export interface EditorPathStroke {
+  id: string;
+  points: Array<[number, number]>;
+  colorHex?: number;
+}
+
+export interface EditorStamp {
+  id: string;
+  type: EditorStampType;
+  x: number;
+  z: number;
+  yaw?: number;
+  label?: string;
+  monumentShape?: MonumentShape;
+}
+
+export interface EditorBlueprint {
+  version: 1;
+  title: string;
+  strokes: EditorPathStroke[];
+  stamps: EditorStamp[];
 }
 
 export type BroadcastEvent =
@@ -238,6 +314,8 @@ export type BroadcastEvent =
       type: 'PITAGORA_SOUND';
       kind: PitagoraSoundKind;
       noteIndex?: number;
+      freqHz?: number;
+      position?: [number, number, number];
     }
   | {
       type: 'COURSE_COMPLETED';
@@ -253,6 +331,15 @@ export interface EngineCommandHandlers {
   seekToProgress: (ratio: number, options?: { pause?: boolean }) => void;
   resetCourse: () => void;
   setCourse: (courseId: string) => void;
+  tipDominoAt?: (dominoId: number, strength?: number) => void;
+  focusFront?: () => void;
+  captureScreenshot?: () => void;
+  toggleRecording?: () => void;
+  startHighlightReplay?: () => void;
+  stopHighlightReplay?: () => void;
+  loadCustomCourse?: (course: CourseDefinition) => void;
+  loadCustomMural?: (matrix: number[][], title: string) => void;
+  loadEditorBlueprint?: (blueprint: EditorBlueprint) => void;
 }
 
 export interface CameraSettings {
