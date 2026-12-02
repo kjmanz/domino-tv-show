@@ -12,15 +12,21 @@ export function StartOverlay() {
   }
 
   const chargePct = Math.round(Math.max(0, Math.min(1, pushCharge)) * 100);
+  const isCharging = chargePct > 0;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4 pb-36 sm:pb-36">
-      {chargePct > 0 && (
-        <div className="h-1.5 w-44 overflow-hidden rounded-full bg-slate-950/70 ring-1 ring-white/15 backdrop-blur-sm">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-amber-300 to-orange-400 transition-[width] duration-75"
-            style={{ width: `${chargePct}%` }}
-          />
+      {isCharging && (
+        <div className="flex flex-col items-center gap-1">
+          <div className="animate-pulse rounded-full border border-amber-300/40 bg-slate-950/75 px-3 py-0.5 text-[11px] font-bold tracking-wide text-amber-300 shadow-md backdrop-blur-sm">
+            押し込みパワー <span className="tabular-nums">{chargePct}%</span>
+          </div>
+          <div className="h-1.5 w-44 overflow-hidden rounded-full bg-slate-950/70 ring-1 ring-amber-300/30 backdrop-blur-sm">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-amber-300 to-orange-400 transition-[width] duration-75"
+              style={{ width: `${chargePct}%` }}
+            />
+          </div>
         </div>
       )}
 
@@ -33,8 +39,16 @@ export function StartOverlay() {
         スタート
       </button>
 
-      <span className="text-[11px] font-medium text-slate-200/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-        画面クリック／長押しでもスタート
+      <span
+        className={`text-[11px] font-medium drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] ${
+          isCharging
+            ? 'animate-pulse text-amber-200'
+            : 'text-slate-200/80'
+        }`}
+      >
+        {isCharging
+          ? '離すと力強くスタート！'
+          : '画面クリック／長押しでもスタート'}
       </span>
     </div>
   );

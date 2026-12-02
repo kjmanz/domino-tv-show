@@ -5,6 +5,7 @@ import { useBroadcastStore } from '../../store/useBroadcastStore';
 export function CommentaryBar() {
   const hudVisible = useBroadcastStore((s) => s.hudVisible);
   const phase = useBroadcastStore((s) => s.phase);
+  const commentaryEnabled = useBroadcastStore((s) => s.commentaryEnabled);
   const activeCommentary = useBroadcastStore((s) => s.activeCommentary);
   const handlers = useBroadcastStore((s) => s.handlers);
 
@@ -32,7 +33,9 @@ export function CommentaryBar() {
   }
 
   const showCommentary =
-    activeCommentary !== null && visibleSeq === activeCommentary.seq;
+    commentaryEnabled &&
+    activeCommentary !== null &&
+    visibleSeq === activeCommentary.seq;
   const isHappeningStopped = phase === 'happening_stopped';
 
   if (!showCommentary && !isHappeningStopped) {
