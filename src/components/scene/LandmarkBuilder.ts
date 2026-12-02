@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { LandmarkDefinition } from '../../types/domino';
+import type { LandmarkDefinition, SceneryTheme } from '../../types/domino';
 import { mergeStaticMeshesInGroup } from './geometryMerge';
 
 const PALETTE = {
@@ -23,6 +23,13 @@ const PALETTE = {
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
+interface ReactiveEmissiveEntry {
+  mat: THREE.MeshStandardMaterial;
+  day: number;
+  sunset: number;
+  night: number;
+}
+
 /**
  * Builds 19 architectural-diorama World Heritage & Japanese landmark 3D models
  * in a calm matte palette with accurate pass-through clearances for dominoes.
@@ -31,18 +38,32 @@ export class LandmarkBuilder {
   public readonly group = new THREE.Group();
 
   private readonly materialCache = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly reactiveEmissives: ReactiveEmissiveEntry[] = [];
+  private readonly uplightMeshes: THREE.Mesh[] = [];
+  private readonly uplightMat: THREE.MeshBasicMaterial;
   private readonly disposables: Array<{ dispose: () => void }> = [];
+  private currentTheme: SceneryTheme = 'day';
 
   constructor() {
     this.group.name = 'CourseLandmarks';
+    this.uplightMat = new THREE.MeshBasicMaterial({
+      color: 0xffcb77,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
   }
 
   public buildLandmarks(landmarks: LandmarkDefinition[]): void {
     this.clear();
 
     for (const def of landmarks) {
-      const obj = this.createLandmark(def);
-      const merged = mergeStaticMeshesInGroup(obj);
+      const excludeSet = new Set<THREE.Object3D>();
+      const obj = this.createLandmark(def, excludeSet);
+      const merged = mergeStaticMeshesInGroup(obj, excludeSet);
       this.disposables.push(...merged);
       obj.name = `Landmark_${def.type}_${def.id}`;
       obj.position.set(def.position[0], def.position[1], def.position[2]);
@@ -51,12 +72,35 @@ export class LandmarkBuilder {
       obj.scale.set(scale, scale, scale);
       this.group.add(obj);
     }
+
+    this.setSceneryTheme(this.currentTheme);
+  }
+
+  public setSceneryTheme(theme: SceneryTheme): void {
+    this.currentTheme = theme;
+    for (let i = 0; i < this.reactiveEmissives.length; i++) {
+      const entry = this.reactiveEmissives[i];
+      entry.mat.emissiveIntensity =
+        theme === 'night'
+          ? entry.night
+          : theme === 'sunset'
+            ? entry.sunset
+            : entry.day;
+    }
+
+    this.uplightMat.opacity =
+      theme === 'night' ? 0.36 : theme === 'sunset' ? 0.14 : 0;
+    const showUplights = theme !== 'day';
+    for (let i = 0; i < this.uplightMeshes.length; i++) {
+      this.uplightMeshes[i].visible = showUplights;
+    }
   }
 
   public clear(): void {
     while (this.group.children.length > 0) {
       this.group.remove(this.group.children[0]);
     }
+    this.uplightMeshes.length = 0;
     for (const item of this.disposables) {
       item.dispose();
     }
@@ -65,6 +109,8 @@ export class LandmarkBuilder {
 
   public dispose(): void {
     this.clear();
+    this.uplightMat.dispose();
+    this.reactiveEmissives.length = 0;
     for (const mat of this.materialCache.values()) {
       mat.dispose();
     }
@@ -91,6 +137,55 @@ export class LandmarkBuilder {
       this.materialCache.set(key, mat);
     }
     return mat;
+  }
+
+  private getReactiveMat(
+    tag: string,
+    color: number,
+    emissive: number,
+    intensities: { day: number; sunset: number; night: number },
+    roughness = 0.45,
+    metalness = 0.1
+  ): THREE.MeshStandardMaterial {
+    const key = `reactive_${tag}_${color}_${emissive}`;
+    let mat = this.materialCache.get(key);
+    if (!mat) {
+      const initial =
+        this.currentTheme === 'night'
+          ? intensities.night
+          : this.currentTheme === 'sunset'
+            ? intensities.sunset
+            : intensities.day;
+      mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness,
+        metalness,
+        emissive,
+        emissiveIntensity: initial,
+      });
+      this.materialCache.set(key, mat);
+      this.reactiveEmissives.push({ mat, ...intensities });
+    }
+    return mat;
+  }
+
+  private addHeroUplightRing(
+    parent: THREE.Object3D,
+    innerR: number,
+    outerR: number,
+    excludeSet: Set<THREE.Object3D>,
+    y = 0.035
+  ): void {
+    const geo = this.trackGeo(new THREE.RingGeometry(innerR, outerR, 36));
+    geo.rotateX(-Math.PI * 0.5);
+    const mesh = new THREE.Mesh(geo, this.uplightMat);
+    mesh.position.set(0, y, 0);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.visible = this.currentTheme !== 'day';
+    parent.add(mesh);
+    this.uplightMeshes.push(mesh);
+    excludeSet.add(mesh);
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
@@ -203,45 +298,48 @@ export class LandmarkBuilder {
     parent.add(mesh);
   }
 
-  private createLandmark(def: LandmarkDefinition): THREE.Group {
+  private createLandmark(
+    def: LandmarkDefinition,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const root = new THREE.Group();
     switch (def.type) {
       case 'torii_gate':
-        return this.buildToriiGate(root);
+        return this.buildToriiGate(root, excludeSet);
       case 'machiya_house':
         return this.buildMachiyaHouse(root, def);
       case 'pagoda_5':
-        return this.buildPagoda5(root);
+        return this.buildPagoda5(root, excludeSet);
       case 'japanese_castle':
-        return this.buildJapaneseCastle(root);
+        return this.buildJapaneseCastle(root, excludeSet);
       case 'euro_townhouse':
         return this.buildEuroTownhouse(root, def);
       case 'clock_tower':
-        return this.buildClockTower(root);
+        return this.buildClockTower(root, excludeSet);
       case 'canal_water':
         return this.buildCanalWater(root, def);
       case 'arch_bridge':
         return this.buildArchBridge(root, def);
       case 'colosseum':
-        return this.buildColosseum(root);
+        return this.buildColosseum(root, excludeSet);
       case 'aqueduct':
         return this.buildAqueduct(root, def);
       case 'parthenon':
-        return this.buildParthenon(root);
+        return this.buildParthenon(root, excludeSet);
       case 'arc_de_triomphe':
-        return this.buildArcDeTriomphe(root);
+        return this.buildArcDeTriomphe(root, excludeSet);
       case 'eiffel_tower':
-        return this.buildEiffelTower(root);
+        return this.buildEiffelTower(root, excludeSet);
       case 'pyramid':
-        return this.buildPyramid(root);
+        return this.buildPyramid(root, excludeSet);
       case 'obelisk':
-        return this.buildObelisk(root);
+        return this.buildObelisk(root, excludeSet);
       case 'taj_mahal':
-        return this.buildTajMahal(root);
+        return this.buildTajMahal(root, excludeSet);
       case 'great_wall_tower':
         return this.buildGreatWallTower(root);
       case 'tokyo_tower':
-        return this.buildTokyoTower(root);
+        return this.buildTokyoTower(root, excludeSet);
       case 'tokyo_building':
         return this.buildTokyoBuilding(root, def);
     }
@@ -250,15 +348,28 @@ export class LandmarkBuilder {
   /**
    * 1. Torii Gate: twin pillars at x = ±1.9 (clearWidth >= 3.4, clearHeight >= 3.6) along Z.
    */
-  private buildToriiGate(root: THREE.Group): THREE.Group {
+  private buildToriiGate(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const vermilion = this.getMat(PALETTE.kyotoVermilion, 0.52, 0.06);
     const roof = this.getMat(PALETTE.darkRoof, 0.58, 0.15);
     const brass = this.getMat(PALETTE.mutedBrass, 0.35, 0.65);
+    const lanternGlow = this.getReactiveMat(
+      'torii_uplight',
+      PALETTE.shojiWarm,
+      0xffb347,
+      { day: 0, sunset: 0.45, night: 1.35 },
+      0.4,
+      0.05
+    );
 
     for (const sign of [-1, 1]) {
       const px = sign * 1.9;
       this.addCylinder(root, 0.22, 0.25, 0.52, 12, px, 0.26, 0, roof);
       this.addCylinder(root, 0.16, 0.18, 4.15, 14, px, 2.35, 0, vermilion);
+      // Small pillar base collar glow
+      this.addCylinder(root, 0.29, 0.31, 0.06, 12, px, 0.53, 0, lanternGlow, 0, false, false);
     }
 
     // Nuki tie beam (bottom at y = 3.64 >= 3.6)
@@ -269,6 +380,7 @@ export class LandmarkBuilder {
     // Center tablet
     this.addBox(root, 0.44, 0.54, 0.18, 0, 4.02, 0, roof);
     this.addBox(root, 0.5, 0.6, 0.12, 0, 4.02, 0, brass);
+    this.addHeroUplightRing(root, 2.1, 3.0, excludeSet);
     return root;
   }
 
@@ -280,7 +392,14 @@ export class LandmarkBuilder {
     const cedar = this.getMat(def.color ?? PALETTE.warmCedar, 0.72, 0.04);
     const roof = this.getMat(PALETTE.darkRoof, 0.62, 0.12);
     const stone = this.getMat(PALETTE.stoneGray, 0.78, 0.05);
-    const shoji = this.getMat(PALETTE.shojiWarm, 0.5, 0.02, 0xffe4b5, 0.26);
+    const shoji = this.getReactiveMat(
+      'machiya_shoji',
+      PALETTE.shojiWarm,
+      0xffe0a3,
+      { day: 0.22, sunset: 0.72, night: 1.55 },
+      0.5,
+      0.02
+    );
 
     this.addBox(root, w * 1.04, 0.24, d * 1.04, 0, 0.12, 0, stone);
     const wallH = h * 0.68;
@@ -298,12 +417,23 @@ export class LandmarkBuilder {
   /**
    * 3. Pagoda (5-story): ~14m tall at scale 1.
    */
-  private buildPagoda5(root: THREE.Group): THREE.Group {
+  private buildPagoda5(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const stone = this.getMat(PALETTE.stoneGray, 0.76, 0.05);
     const vermilion = this.getMat(PALETTE.kyotoVermilion, 0.56, 0.06);
     const cedar = this.getMat(PALETTE.warmCedar, 0.68, 0.05);
     const roof = this.getMat(PALETTE.darkRoof, 0.6, 0.15);
     const brass = this.getMat(PALETTE.mutedBrass, 0.32, 0.72);
+    const lanternMat = this.getReactiveMat(
+      'pagoda_lantern',
+      0xffdfa8,
+      0xffae42,
+      { day: 0.05, sunset: 0.7, night: 1.65 },
+      0.42,
+      0.04
+    );
 
     this.addBox(root, 5.4, 0.7, 5.4, 0, 0.35, 0, stone);
     this.addBox(root, 4.5, 0.35, 4.5, 0, 0.88, 0, stone);
@@ -317,6 +447,19 @@ export class LandmarkBuilder {
 
       this.addBox(root, coreW, storyH, coreW, 0, y + storyH * 0.5, 0, vermilion);
       this.addBox(root, coreW + 0.12, 0.16, coreW + 0.12, 0, y + 0.12, 0, cedar);
+      // Warm eave lantern collar under each story roof
+      this.addBox(
+        root,
+        coreW + 0.18,
+        0.12,
+        coreW + 0.18,
+        0,
+        y + storyH - 0.04,
+        0,
+        lanternMat,
+        false,
+        false
+      );
       this.addCylinder(
         root,
         coreW * 0.54,
@@ -335,17 +478,29 @@ export class LandmarkBuilder {
     // Top roof & Sorin spire (~14m total)
     this.addCylinder(root, 0.24, 1.35, 0.9, 4, 0, y + 0.35, 0, roof, Math.PI * 0.25);
     this.addCylinder(root, 0.06, 0.14, 2.7, 10, 0, y + 2.0, 0, brass);
+    this.addHeroUplightRing(root, 3.8, 5.0, excludeSet);
     return root;
   }
 
   /**
    * 4. Japanese Castle (Himeji-inspired): ~16m tall at scale 1.
    */
-  private buildJapaneseCastle(root: THREE.Group): THREE.Group {
+  private buildJapaneseCastle(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const stone = this.getMat(PALETTE.stoneGray, 0.8, 0.05);
     const plaster = this.getMat(PALETTE.whitePlaster, 0.62, 0.03);
     const roof = this.getMat(PALETTE.darkRoof, 0.58, 0.14);
     const brass = this.getMat(PALETTE.mutedBrass, 0.35, 0.7);
+    const eaveGlow = this.getReactiveMat(
+      'castle_eave',
+      0xffe0a8,
+      0xffc466,
+      { day: 0, sunset: 0.45, night: 1.2 },
+      0.45,
+      0.05
+    );
 
     // Ishigaki battered stone foundation
     this.addCylinder(root, 5.2, 6.5, 3.4, 4, 0, 1.7, 0, stone, Math.PI * 0.25);
@@ -360,6 +515,18 @@ export class LandmarkBuilder {
     ];
     for (const tier of tiers) {
       this.addBox(root, tier.w, tier.h, tier.d, 0, y + tier.h * 0.5, 0, plaster);
+      this.addBox(
+        root,
+        tier.w + 0.18,
+        0.12,
+        tier.d + 0.18,
+        0,
+        y + tier.h - 0.06,
+        0,
+        eaveGlow,
+        false,
+        false
+      );
       this.addBox(root, tier.rw, 0.36, tier.rd, 0, y + tier.h + 0.12, 0, roof);
       y += tier.h + 0.28;
     }
@@ -376,6 +543,7 @@ export class LandmarkBuilder {
       this.addBox(root, 2.3, 2.2, 2.3, tx, 2.3, 2.8, plaster);
       this.addCylinder(root, 0.3, 2.1, 1.1, 4, tx, 3.9, 2.8, roof, Math.PI * 0.25);
     }
+    this.addHeroUplightRing(root, 6.0, 7.6, excludeSet);
     return root;
   }
 
@@ -387,7 +555,14 @@ export class LandmarkBuilder {
     const stucco = this.getMat(def.color ?? PALETTE.limestoneCream, 0.68, 0.03);
     const roof = this.getMat(PALETTE.darkRoof, 0.62, 0.12);
     const plinth = this.getMat(PALETTE.stoneGray, 0.75, 0.05);
-    const win = this.getMat(PALETTE.windowDark, 0.4, 0.2);
+    const win = this.getReactiveMat(
+      'euro_window',
+      PALETTE.windowDark,
+      0xffc770,
+      { day: 0, sunset: 0.55, night: 1.35 },
+      0.4,
+      0.2
+    );
 
     this.addBox(root, w * 1.03, 0.45, d * 1.03, 0, 0.225, 0, plinth);
     const wallH = h * 0.68;
@@ -407,11 +582,21 @@ export class LandmarkBuilder {
   /**
    * 6. Clock Tower: ~15m tall with 4-sided clock dials and spire.
    */
-  private buildClockTower(root: THREE.Group): THREE.Group {
+  private buildClockTower(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const stone = this.getMat(PALETTE.sandstone, 0.7, 0.05);
     const trim = this.getMat(PALETTE.limestoneCream, 0.65, 0.04);
     const roof = this.getMat(PALETTE.darkRoof, 0.58, 0.16);
-    const dial = this.getMat(PALETTE.whitePlaster, 0.45, 0.04);
+    const dial = this.getReactiveMat(
+      'clock_dial',
+      PALETTE.whitePlaster,
+      0xffe4b0,
+      { day: 0, sunset: 0.35, night: 1.1 },
+      0.45,
+      0.04
+    );
     const dark = this.getMat(PALETTE.windowDark, 0.4, 0.3);
     const brass = this.getMat(PALETTE.mutedBrass, 0.3, 0.75);
 
@@ -447,6 +632,7 @@ export class LandmarkBuilder {
     // Pointed slate spire + brass finial (~15m total)
     this.addCylinder(root, 0.08, 2.05, 4.4, 4, 0, 12.3, 0, roof, Math.PI * 0.25);
     this.addCylinder(root, 0.04, 0.08, 1.1, 8, 0, 14.9, 0, brass);
+    this.addHeroUplightRing(root, 2.5, 3.6, excludeSet);
     return root;
   }
 
@@ -503,10 +689,21 @@ export class LandmarkBuilder {
   /**
    * 9. Colosseum: circular Roman amphitheater with 4 wide open portals at ±X and ±Z (clearWidth >= 5.0).
    */
-  private buildColosseum(root: THREE.Group): THREE.Group {
+  private buildColosseum(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const travertine = this.getMat(PALETTE.limestoneCream, 0.7, 0.05);
     const sandstone = this.getMat(PALETTE.sandstone, 0.74, 0.05);
     const arena = this.getMat(PALETTE.sandArena, 0.88, 0.02);
+    const archGlow = this.getReactiveMat(
+      'colosseum_arch',
+      0xffd699,
+      0xffaa44,
+      { day: 0, sunset: 0.4, night: 1.2 },
+      0.55,
+      0.04
+    );
 
     this.addCylinder(root, 8.5, 8.5, 0.08, 32, 0, 0.04, 0, arena, 0, false, true);
 
@@ -529,13 +726,25 @@ export class LandmarkBuilder {
       // Stepped inner seating tier
       this.addBox(bayGroup, 2.2, 2.2, 2.2, midR - 1.2, 1.1, 0, sandstone);
 
-      // 3 stacked travertine façade tiers (outer ring)
+      // 3 stacked travertine façade tiers (outer ring) + warm inner arch uplights
       for (let tier = 0; tier < 3; tier++) {
         const ty = tier * 2.7;
         const pierH = 2.15;
         this.addBox(bayGroup, 1.25, pierH, 0.95, outerR, ty + pierH * 0.5, -1.15, travertine);
         this.addBox(bayGroup, 1.25, pierH, 0.95, outerR, ty + pierH * 0.5, 1.15, travertine);
         this.addBox(bayGroup, 1.35, 0.58, 3.25, outerR, ty + pierH + 0.29, 0, travertine);
+        this.addBox(
+          bayGroup,
+          0.35,
+          0.22,
+          1.25,
+          outerR - 0.35,
+          ty + 0.14,
+          0,
+          archGlow,
+          false,
+          false
+        );
       }
 
       root.add(bayGroup);
@@ -548,6 +757,7 @@ export class LandmarkBuilder {
       this.addBox(portalGroup, 1.4, 2.2, 5.8, outerR, 7.3, 0, travertine);
       root.add(portalGroup);
     }
+    this.addHeroUplightRing(root, 12.8, 14.5, excludeSet);
     return root;
   }
 
@@ -579,9 +789,20 @@ export class LandmarkBuilder {
   /**
    * 11. Parthenon: Greek marble temple (~11x7x16m).
    */
-  private buildParthenon(root: THREE.Group): THREE.Group {
+  private buildParthenon(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const marble = this.getMat(PALETTE.marbleIvory, 0.58, 0.06);
     const cream = this.getMat(PALETTE.limestoneCream, 0.64, 0.05);
+    const cellaGlow = this.getReactiveMat(
+      'parthenon_uplight',
+      0xffe6ba,
+      0xffc875,
+      { day: 0, sunset: 0.35, night: 1.05 },
+      0.5,
+      0.04
+    );
 
     // 3-stepped stylobate
     this.addBox(root, 11.4, 0.32, 16.4, 0, 0.16, 0, marble);
@@ -591,6 +812,7 @@ export class LandmarkBuilder {
     const baseY = 0.96;
     const colH = 4.4;
     this.addBox(root, 6.2, colH - 0.15, 10.6, 0, baseY + colH * 0.5, 0, cream);
+    this.addBox(root, 6.4, 0.14, 10.8, 0, baseY + 0.07, 0, cellaGlow, false, false);
 
     // Perimeter Doric columns (6 front/back, 8 sides)
     const xCols = 6;
@@ -611,15 +833,27 @@ export class LandmarkBuilder {
     // Entablature & triangular pediment roof
     this.addBox(root, 10.2, 0.72, 15.2, 0, baseY + colH + 0.36, 0, marble);
     this.addGableRoof(root, 10.4, 1.55, 15.4, baseY + colH + 0.72, cream, 'z');
+    this.addHeroUplightRing(root, 8.2, 9.8, excludeSet);
     return root;
   }
 
   /**
    * 12. Arc de Triomphe: ~14.5m x 13m x 6.5m with open central vault along Z (clearWidth >= 8.0, clearHeight >= 8.0).
    */
-  private buildArcDeTriomphe(root: THREE.Group): THREE.Group {
+  private buildArcDeTriomphe(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const limestone = this.getMat(PALETTE.limestoneCream, 0.65, 0.05);
     const relief = this.getMat(PALETTE.sandstone, 0.7, 0.05);
+    const arcAccent = this.getReactiveMat(
+      'arc_accent',
+      0xffe2b0,
+      0xffc978,
+      { day: 0, sunset: 0.4, night: 1.25 },
+      0.45,
+      0.05
+    );
 
     // Twin massive piers at x = ±5.65 (width 3.2 -> inner edges at ±4.05 => clearWidth 8.1)
     for (const sign of [-1, 1]) {
@@ -627,22 +861,37 @@ export class LandmarkBuilder {
       this.addBox(root, 3.2, 9.2, 6.5, px, 4.6, 0, limestone);
       this.addBox(root, 3.45, 0.7, 6.75, px, 0.35, 0, relief);
       this.addBox(root, 2.2, 2.8, 6.7, px, 5.2, 0, relief);
+      // Warm inner vault pier uplight strip
+      this.addBox(root, 0.16, 0.18, 5.6, px - sign * 1.64, 0.78, 0, arcAccent, false, false);
     }
 
     // Upper arch lintel & attic (bottom at y = 8.4 >= 8.0 clearHeight)
     this.addBox(root, 14.5, 1.6, 6.5, 0, 9.2, 0, limestone);
+    this.addBox(root, 8.0, 0.14, 5.8, 0, 8.38, 0, arcAccent, false, false);
     this.addBox(root, 15.0, 0.45, 6.95, 0, 10.2, 0, relief);
     this.addBox(root, 14.5, 2.35, 6.5, 0, 11.6, 0, limestone);
     this.addBox(root, 15.1, 0.45, 7.05, 0, 12.95, 0, relief);
+    this.addHeroUplightRing(root, 7.4, 9.0, excludeSet);
     return root;
   }
 
   /**
    * 13. Eiffel Tower: ~26m tall wrought-iron lattice tower with open 4-leg span >= 9.0 along X & Z.
    */
-  private buildEiffelTower(root: THREE.Group): THREE.Group {
+  private buildEiffelTower(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const iron = this.getMat(PALETTE.weatheredIron, 0.46, 0.62);
     const deckMat = this.getMat(PALETTE.darkRoof, 0.5, 0.55);
+    const eiffelLights = this.getReactiveMat(
+      'eiffel_lights',
+      0xfff0c2,
+      0xffd166,
+      { day: 0, sunset: 0.55, night: 1.8 },
+      0.32,
+      0.2
+    );
 
     const baseOffset = 5.1; // inner clearance >= 9.4m along both X and Z
     const d1Offset = 2.75;
@@ -677,17 +926,25 @@ export class LandmarkBuilder {
       const span = y === 5.1 ? 7.6 : 6.4;
       this.addBox(root, span, 0.45, span, 0, y, 0, deckMat);
     }
+    this.addBox(root, 6.55, 0.16, 6.55, 0, 7.36, 0, eiffelLights, false, false);
     this.addBox(root, 3.8, 0.62, 3.8, 0, 13.8, 0, deckMat);
+    this.addBox(root, 3.95, 0.16, 3.95, 0, 14.0, 0, eiffelLights, false, false);
     this.addBox(root, 1.85, 0.55, 1.85, 0, 21.5, 0, deckMat);
-    // Broadcast antenna (~26.6m total)
+    this.addBox(root, 2.0, 0.16, 2.0, 0, 21.68, 0, eiffelLights, false, false);
+    // Broadcast antenna (~26.6m total) + summit beacon
     this.addCylinder(root, 0.03, 0.09, 2.4, 8, 0, 25.5, 0, iron);
+    this.addCylinder(root, 0.14, 0.14, 0.26, 10, 0, 26.75, 0, eiffelLights, 0, false, false);
+    this.addHeroUplightRing(root, 6.6, 8.2, excludeSet);
     return root;
   }
 
   /**
    * 14. Giza Pyramid: stepped sandstone plinth + limestone pyramid + cap.
    */
-  private buildPyramid(root: THREE.Group): THREE.Group {
+  private buildPyramid(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const limestone = this.getMat(PALETTE.sandstone, 0.78, 0.03);
     const cap = this.getMat(PALETTE.limestoneCream, 0.55, 0.08);
     const plinth = this.getMat(PALETTE.sandArena, 0.84, 0.02);
@@ -695,13 +952,17 @@ export class LandmarkBuilder {
     this.addBox(root, 16.4, 0.55, 16.4, 0, 0.275, 0, plinth);
     this.addCylinder(root, 0.01, 11.0, 12.5, 4, 0, 0.55 + 6.25, 0, limestone, Math.PI * 0.25);
     this.addCylinder(root, 0.01, 1.85, 2.1, 4, 0, 0.55 + 11.46, 0, cap, Math.PI * 0.25);
+    this.addHeroUplightRing(root, 11.2, 13.0, excludeSet);
     return root;
   }
 
   /**
    * 15. Obelisk: ~12m tall sandstone/granite shaft with brushed-brass pyramidion.
    */
-  private buildObelisk(root: THREE.Group): THREE.Group {
+  private buildObelisk(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const stone = this.getMat(PALETTE.sandstone, 0.68, 0.06);
     const plinth = this.getMat(PALETTE.stoneGray, 0.75, 0.06);
     const brass = this.getMat(PALETTE.mutedBrass, 0.3, 0.78);
@@ -709,17 +970,29 @@ export class LandmarkBuilder {
     this.addBox(root, 2.4, 1.5, 2.4, 0, 0.75, 0, plinth);
     this.addCylinder(root, 0.44, 0.84, 9.2, 4, 0, 1.5 + 4.6, 0, stone, Math.PI * 0.25);
     this.addCylinder(root, 0.01, 0.44, 1.3, 4, 0, 1.5 + 9.2 + 0.65, 0, brass, Math.PI * 0.25);
+    this.addHeroUplightRing(root, 1.8, 2.8, excludeSet);
     return root;
   }
 
   /**
    * 16. Taj Mahal: white marble plinth, grand onion dome, 4 chhatri domes, 4 corner minarets.
    */
-  private buildTajMahal(root: THREE.Group): THREE.Group {
+  private buildTajMahal(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const marble = this.getMat(PALETTE.marbleIvory, 0.52, 0.08);
     const niche = this.getMat(PALETTE.darkRoof, 0.62, 0.12);
     const brass = this.getMat(PALETTE.mutedBrass, 0.3, 0.78);
     const pool = this.getMat(PALETTE.canalWater, 0.2, 0.16);
+    const tajGlow = this.getReactiveMat(
+      'taj_uplight',
+      0xffe9c7,
+      0xffd089,
+      { day: 0, sunset: 0.35, night: 1.05 },
+      0.48,
+      0.04
+    );
 
     // Raised marble plinth
     this.addBox(root, 15.0, 1.1, 15.0, 0, 0.55, 0, marble);
@@ -730,6 +1003,7 @@ export class LandmarkBuilder {
     this.addBox(root, 7.4, 5.0, 7.4, 0, 3.6, 0, marble);
     this.addBox(root, 2.6, 3.6, 7.52, 0, 3.1, 0, niche, false, false);
     this.addBox(root, 7.52, 3.6, 2.6, 0, 3.1, 0, niche, false, false);
+    this.addBox(root, 7.6, 0.14, 7.6, 0, 1.18, 0, tajGlow, false, false);
 
     // Drum + Grand Onion Dome
     this.addCylinder(root, 2.35, 2.45, 1.5, 20, 0, 6.85, 0, marble);
@@ -771,6 +1045,7 @@ export class LandmarkBuilder {
       mCap.castShadow = true;
       root.add(mCap);
     }
+    this.addHeroUplightRing(root, 10.2, 12.0, excludeSet);
     return root;
   }
 
@@ -807,10 +1082,21 @@ export class LandmarkBuilder {
   /**
    * 18. Tokyo Tower: ~27m tall muted vermilion & ivory lattice tower with open 4-leg base >= 7.0 along X & Z.
    */
-  private buildTokyoTower(root: THREE.Group): THREE.Group {
+  private buildTokyoTower(
+    root: THREE.Group,
+    excludeSet: Set<THREE.Object3D>
+  ): THREE.Group {
     const red = this.getMat(PALETTE.tokyoVermilion, 0.48, 0.35);
     const white = this.getMat(PALETTE.tokyoIvory, 0.52, 0.22);
     const deckMat = this.getMat(PALETTE.darkRoof, 0.5, 0.45);
+    const tokyoAccent = this.getReactiveMat(
+      'tokyo_tower_accent',
+      0xffdfb8,
+      0xff7a3d,
+      { day: 0, sunset: 0.6, night: 1.75 },
+      0.34,
+      0.15
+    );
 
     const levels = [
       { y: 0, off: 4.15, mat: red },
@@ -845,14 +1131,18 @@ export class LandmarkBuilder {
       }
     }
 
-    // Main observation deck (y = 11.0) & Top deck (y = 20.5)
+    // Main observation deck (y = 11.0) & Top deck (y = 20.5) + warm illuminated bands
     this.addBox(root, 4.4, 1.15, 4.4, 0, 11.0, 0, white);
     this.addBox(root, 4.6, 0.32, 4.6, 0, 11.0, 0, deckMat);
+    this.addBox(root, 4.58, 0.22, 4.58, 0, 11.35, 0, tokyoAccent, false, false);
     this.addBox(root, 2.0, 0.85, 2.0, 0, 20.5, 0, white);
+    this.addBox(root, 2.16, 0.22, 2.16, 0, 20.75, 0, tokyoAccent, false, false);
 
-    // Broadcast spire (~27m total)
+    // Broadcast spire (~27m total) + summit beacon
     this.addCylinder(root, 0.1, 0.22, 1.8, 8, 0, 24.5, 0, red);
     this.addCylinder(root, 0.04, 0.1, 1.8, 8, 0, 26.3, 0, white);
+    this.addCylinder(root, 0.15, 0.15, 0.28, 10, 0, 27.3, 0, tokyoAccent, 0, false, false);
+    this.addHeroUplightRing(root, 5.4, 7.0, excludeSet);
     return root;
   }
 
@@ -864,15 +1154,24 @@ export class LandmarkBuilder {
     const facade = this.getMat(def.color ?? PALETTE.weatheredIron, 0.44, 0.38);
     const band = this.getMat(PALETTE.marbleIvory, 0.52, 0.12);
     const lobby = this.getMat(PALETTE.darkRoof, 0.5, 0.3);
+    const winBand = this.getReactiveMat(
+      'skyline_win',
+      PALETTE.windowDark,
+      0xffcf7a,
+      { day: 0, sunset: 0.45, night: 1.3 },
+      0.38,
+      0.22
+    );
 
     this.addBox(root, w * 1.06, 2.0, d * 1.06, 0, 1.0, 0, lobby);
     this.addBox(root, w, h - 2.0, d, 0, 2.0 + (h - 2.0) * 0.5, 0, facade);
 
-    // Subtle horizontal architectural bands
+    // Subtle horizontal architectural bands + warm lit window strips
     const bands = Math.max(3, Math.floor(h / 4.2));
     for (let i = 1; i <= bands; i++) {
       const by = 2.0 + (i / (bands + 1)) * (h - 2.5);
       this.addBox(root, w + 0.12, 0.16, d + 0.12, 0, by, 0, band, false, false);
+      this.addBox(root, w + 0.06, 0.48, d + 0.06, 0, by + 0.72, 0, winBand, false, false);
     }
 
     // Stepped rooftop crown

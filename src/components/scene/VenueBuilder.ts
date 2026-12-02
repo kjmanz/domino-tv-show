@@ -35,12 +35,18 @@ export class VenueBuilder {
 
   private readonly floorGroup = new THREE.Group();
   private readonly perimeterGroup = new THREE.Group();
+  private readonly perimeterGlowGroup = new THREE.Group();
   private readonly trussGroup = new THREE.Group();
   private propsGroup: THREE.Group | null = null;
 
   private readonly disposables: Array<{ dispose: () => void }> = [];
   private readonly propDisposables: Array<{ dispose: () => void }> = [];
   private readonly propMaterialCache = new Map<string, THREE.MeshStandardMaterial>();
+
+  private readonly terraceAccentMat: THREE.MeshStandardMaterial;
+  private readonly terraceGlowMat: THREE.MeshBasicMaterial;
+  private readonly muralUplightMat: THREE.MeshStandardMaterial;
+  private theme: SceneryTheme = 'day';
 
   private bounds: VenueBounds = { ...DEFAULT_BOUNDS };
   private floorMesh: THREE.Mesh | null = null;
@@ -85,20 +91,53 @@ export class VenueBuilder {
     this.fillLight.position.set(-42, 34, -36);
     this.group.add(this.fillLight);
 
-    // 2. Procedural textures
+    // 2. Procedural textures & shared night-reactive accent materials
     this.woodTexture = this.createWoodPlankTexture();
     this.courtTexture = this.createCourtLinesTexture();
-    this.disposables.push(this.woodTexture, this.courtTexture);
+    this.terraceAccentMat = new THREE.MeshStandardMaterial({
+      color: 0xd9b37c,
+      emissive: 0xffb347,
+      emissiveIntensity: 0,
+      roughness: 0.34,
+      metalness: 0.22,
+    });
+    this.terraceGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xffc670,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.muralUplightMat = new THREE.MeshStandardMaterial({
+      color: 0xf6deb3,
+      emissive: 0xffc466,
+      emissiveIntensity: 0,
+      roughness: 0.32,
+      metalness: 0.18,
+    });
+    this.disposables.push(
+      this.woodTexture,
+      this.courtTexture,
+      this.terraceAccentMat,
+      this.terraceGlowMat,
+      this.muralUplightMat
+    );
 
     // 3. Static sub-groups
     this.group.add(this.floorGroup);
     this.group.add(this.perimeterGroup);
+    this.perimeterGlowGroup.visible = false;
+    this.group.add(this.perimeterGlowGroup);
     this.group.add(this.trussGroup);
 
     this.rebuildEnvironment();
   }
 
   public setSceneryTheme(theme: SceneryTheme): void {
+    this.theme = theme;
+
     if (theme === 'day') {
       this.keyLight.color.setHex(0xfff7e8);
       this.keyLight.intensity = 1.7;
@@ -108,6 +147,11 @@ export class VenueBuilder {
       this.hemiLight.intensity = 1.05;
       this.fillLight.color.setHex(0xdcebff);
       this.fillLight.intensity = 0.58;
+
+      this.terraceAccentMat.emissiveIntensity = 0;
+      this.muralUplightMat.emissiveIntensity = 0;
+      this.terraceGlowMat.opacity = 0;
+      this.perimeterGlowGroup.visible = false;
     } else if (theme === 'sunset') {
       this.keyLight.color.setHex(0xffb574);
       this.keyLight.intensity = 1.85;
@@ -117,6 +161,11 @@ export class VenueBuilder {
       this.hemiLight.intensity = 0.95;
       this.fillLight.color.setHex(0x93a8d4);
       this.fillLight.intensity = 0.55;
+
+      this.terraceAccentMat.emissiveIntensity = 0.55;
+      this.muralUplightMat.emissiveIntensity = 0.5;
+      this.terraceGlowMat.opacity = 0.08;
+      this.perimeterGlowGroup.visible = true;
     } else {
       // 'night'
       this.keyLight.color.setHex(0xbfd8ff);
@@ -127,6 +176,11 @@ export class VenueBuilder {
       this.hemiLight.intensity = 0.78;
       this.fillLight.color.setHex(0xffcb8c);
       this.fillLight.intensity = 0.45;
+
+      this.terraceAccentMat.emissiveIntensity = 1.55;
+      this.muralUplightMat.emissiveIntensity = 1.65;
+      this.terraceGlowMat.opacity = 0.22;
+      this.perimeterGlowGroup.visible = true;
     }
 
     this.lastShadowSnappedX = Number.NaN;
@@ -426,6 +480,25 @@ export class VenueBuilder {
         rightBar.receiveShadow = true;
 
         container.add(topBar, botBar, leftBar, rightBar);
+
+        // Warm night uplight accent strips along the mural border trim (zero extra lights)
+        const lightH = 0.032;
+        const lightW = 0.09;
+        const lightY = sy * 0.5 + 0.024;
+        const tbLightGeo = new THREE.BoxGeometry(sx + borderW * 0.6, lightH, lightW);
+        const lrLightGeo = new THREE.BoxGeometry(lightW, lightH, sz + borderW * 0.6);
+        this.propDisposables.push(tbLightGeo, lrLightGeo);
+
+        const topLight = new THREE.Mesh(tbLightGeo, this.muralUplightMat);
+        topLight.position.set(0, lightY, sz * 0.5 + borderW * 0.45);
+        const botLight = new THREE.Mesh(tbLightGeo, this.muralUplightMat);
+        botLight.position.set(0, lightY, -(sz * 0.5 + borderW * 0.45));
+        const leftLight = new THREE.Mesh(lrLightGeo, this.muralUplightMat);
+        leftLight.position.set(-(sx * 0.5 + borderW * 0.45), lightY, 0);
+        const rightLight = new THREE.Mesh(lrLightGeo, this.muralUplightMat);
+        rightLight.position.set(sx * 0.5 + borderW * 0.45, lightY, 0);
+
+        container.add(topLight, botLight, leftLight, rightLight);
         break;
       }
     }
@@ -446,6 +519,7 @@ export class VenueBuilder {
   private rebuildEnvironment(): void {
     this.clearGroup(this.floorGroup);
     this.clearGroup(this.perimeterGroup);
+    this.clearGroup(this.perimeterGlowGroup);
     this.clearGroup(this.trussGroup);
 
     const pad = 28;
@@ -507,6 +581,7 @@ export class VenueBuilder {
     this.floorGroup.add(promenade);
 
     this.buildPerimeterCurbs(cx, cz, promW, promD);
+    this.perimeterGlowGroup.visible = this.theme !== 'day';
   }
 
   private buildPerimeterCurbs(cx: number, cz: number, promW: number, promD: number): void {
@@ -559,6 +634,54 @@ export class VenueBuilder {
       ewRail.receiveShadow = true;
 
       this.perimeterGroup.add(nsBase, nsRail, ewBase, ewRail);
+    }
+
+    // Subtle warm perimeter LED strips tucked under the inner curb rail + promenade glow strips
+    const stripH = 0.045;
+    const stripT = 0.06;
+    const stripY = -0.02 + baseH - 0.03;
+    const innerHalfW = halfW - curbT * 0.5 - stripT * 0.5;
+    const innerHalfD = halfD - curbT * 0.5 - stripT * 0.5;
+
+    const nsStripGeo = new THREE.BoxGeometry(promW, stripH, stripT);
+    const ewStripGeo = new THREE.BoxGeometry(stripT, stripH, promD);
+    const nsGlowGeo = new THREE.PlaneGeometry(promW, 1.35);
+    nsGlowGeo.rotateX(-Math.PI * 0.5);
+    const ewGlowGeo = new THREE.PlaneGeometry(1.35, promD);
+    ewGlowGeo.rotateX(-Math.PI * 0.5);
+    this.disposables.push(nsStripGeo, ewStripGeo, nsGlowGeo, ewGlowGeo);
+
+    for (const sign of [-1, 1]) {
+      const nsStrip = new THREE.Mesh(nsStripGeo, this.terraceAccentMat);
+      nsStrip.position.set(cx, stripY, cz + sign * innerHalfD);
+      const ewStrip = new THREE.Mesh(ewStripGeo, this.terraceAccentMat);
+      ewStrip.position.set(cx + sign * innerHalfW, stripY, cz);
+      this.perimeterGroup.add(nsStrip, ewStrip);
+
+      const nsGlow = new THREE.Mesh(nsGlowGeo, this.terraceGlowMat);
+      nsGlow.position.set(cx, -0.018, cz + sign * (innerHalfD - 0.65));
+      const ewGlow = new THREE.Mesh(ewGlowGeo, this.terraceGlowMat);
+      ewGlow.position.set(cx + sign * (innerHalfW - 0.65), -0.018, cz);
+      this.perimeterGlowGroup.add(nsGlow, ewGlow);
+    }
+
+    // Terrace-border accent bollards along the stone promenade seam (+3.5m outside wood terrace)
+    const terraceHalfW = (promW - 16) * 0.5 + 1.2;
+    const terraceHalfD = (promD - 16) * 0.5 + 1.2;
+    const bollardGeo = new THREE.BoxGeometry(0.45, 0.06, 0.14);
+    const bollardSideGeo = new THREE.BoxGeometry(0.14, 0.06, 0.45);
+    this.disposables.push(bollardGeo, bollardSideGeo);
+
+    const perSide = 6;
+    for (let i = 0; i < perSide; i++) {
+      const t = ((i + 0.5) / perSide - 0.5) * 2;
+      for (const sign of [-1, 1]) {
+        const nsMarker = new THREE.Mesh(bollardGeo, this.terraceAccentMat);
+        nsMarker.position.set(cx + t * (terraceHalfW - 2), 0.005, cz + sign * terraceHalfD);
+        const ewMarker = new THREE.Mesh(bollardSideGeo, this.terraceAccentMat);
+        ewMarker.position.set(cx + sign * terraceHalfW, 0.005, cz + t * (terraceHalfD - 2));
+        this.perimeterGroup.add(nsMarker, ewMarker);
+      }
     }
   }
 
@@ -705,6 +828,7 @@ export class VenueBuilder {
     this.clearProps();
     this.clearGroup(this.floorGroup);
     this.clearGroup(this.perimeterGroup);
+    this.clearGroup(this.perimeterGlowGroup);
     this.clearGroup(this.trussGroup);
 
     for (const item of this.disposables) {
