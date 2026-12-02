@@ -72,10 +72,14 @@ export class SceneryBuilder {
 
   private readonly skyMat: THREE.MeshBasicMaterial;
   private readonly skyDome: THREE.Mesh;
+  private readonly starMat: THREE.PointsMaterial;
+  private readonly starField: THREE.Points;
   private readonly celestialCoreMat: THREE.MeshBasicMaterial;
   private readonly celestialCore: THREE.Mesh;
   private readonly celestialHaloMat: THREE.SpriteMaterial;
   private readonly celestialHalo: THREE.Sprite;
+  private readonly celestialOuterHaloMat: THREE.SpriteMaterial;
+  private readonly celestialOuterHalo: THREE.Sprite;
 
   private readonly cloudMat: THREE.MeshStandardMaterial;
   private readonly mountainBackMat: THREE.MeshStandardMaterial;
@@ -83,6 +87,8 @@ export class SceneryBuilder {
   private readonly fujiSlopeMat: THREE.MeshStandardMaterial;
   private readonly fujiSnowMat: THREE.MeshStandardMaterial;
   private readonly lakeMat: THREE.MeshStandardMaterial;
+  private readonly lakeSheenMat: THREE.MeshBasicMaterial;
+  private lakeSheenMesh: THREE.Mesh | null = null;
   private readonly meadowMat: THREE.MeshStandardMaterial;
   private readonly lanternCoreMat: THREE.MeshStandardMaterial;
   private readonly petalMat: THREE.MeshBasicMaterial;
@@ -122,7 +128,7 @@ export class SceneryBuilder {
       this.haloTexture
     );
 
-    // 1. Panoramic Sky Dome
+    // 1. Panoramic Sky Dome + Night Twinkling Starfield
     const skyGeo = new THREE.SphereGeometry(540, 32, 20);
     this.skyMat = new THREE.MeshBasicMaterial({
       map: this.skyTextures.day,
@@ -135,7 +141,48 @@ export class SceneryBuilder {
     this.disposables.push(skyGeo, this.skyMat);
     this.group.add(this.skyDome);
 
-    // 2. Sun / Moon Disc + Radial Halo
+    const starCount = 220;
+    const starPos = new Float32Array(starCount * 3);
+    const starCol = new Float32Array(starCount * 3);
+    const starRng = createSeededRng(8842);
+    const starTint = new THREE.Color();
+    const starTints = [0xf0f6ff, 0xc9deff, 0xfff1d6, 0xdceaff] as const;
+    for (let i = 0; i < starCount; i++) {
+      const u = starRng();
+      const v = starRng();
+      const theta = u * Math.PI * 2;
+      const phi = Math.acos(0.1 + v * 0.88);
+      const r = 505;
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+      starTint.setHex(starTints[i % starTints.length]);
+      const brightness = 0.6 + starRng() * 0.4;
+      starCol[i * 3] = starTint.r * brightness;
+      starCol[i * 3 + 1] = starTint.g * brightness;
+      starCol[i * 3 + 2] = starTint.b * brightness;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+    this.starMat = new THREE.PointsMaterial({
+      size: 4.8,
+      map: this.haloTexture,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    this.starField = new THREE.Points(starGeo, this.starMat);
+    this.starField.visible = false;
+    this.disposables.push(starGeo, this.starMat);
+    this.group.add(this.starField);
+
+    // 2. Sun / Moon Disc + Radial Halo + Outer Corona
     const coreGeo = new THREE.SphereGeometry(14, 20, 16);
     this.celestialCoreMat = new THREE.MeshBasicMaterial({
       color: 0xfff8dc,
@@ -156,8 +203,28 @@ export class SceneryBuilder {
     });
     this.celestialHalo = new THREE.Sprite(this.celestialHaloMat);
     this.celestialHalo.scale.set(95, 95, 1);
-    this.disposables.push(coreGeo, this.celestialCoreMat, this.celestialHaloMat);
-    this.group.add(this.celestialCore, this.celestialHalo);
+
+    this.celestialOuterHaloMat = new THREE.SpriteMaterial({
+      map: this.haloTexture,
+      color: 0x6f9ce8,
+      transparent: true,
+      opacity: 0.3,
+      fog: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    this.celestialOuterHalo = new THREE.Sprite(this.celestialOuterHaloMat);
+    this.celestialOuterHalo.scale.set(210, 210, 1);
+    this.celestialOuterHalo.visible = false;
+
+    this.disposables.push(
+      coreGeo,
+      this.celestialCoreMat,
+      this.celestialHaloMat,
+      this.celestialOuterHaloMat
+    );
+    this.group.add(this.celestialOuterHalo, this.celestialCore, this.celestialHalo);
 
     // 3. Shared theme-reactive scenic materials
     this.cloudMat = new THREE.MeshStandardMaterial({
@@ -193,6 +260,15 @@ export class SceneryBuilder {
       roughness: 0.22,
       metalness: 0.22,
     });
+    this.lakeSheenMat = new THREE.MeshBasicMaterial({
+      map: this.haloTexture,
+      color: 0xa6cbff,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
     this.meadowMat = new THREE.MeshStandardMaterial({
       map: this.meadowTexture,
       roughness: 0.92,
@@ -218,6 +294,7 @@ export class SceneryBuilder {
       this.fujiSlopeMat,
       this.fujiSnowMat,
       this.lakeMat,
+      this.lakeSheenMat,
       this.meadowMat,
       this.lanternCoreMat,
       this.petalMat
@@ -240,56 +317,92 @@ export class SceneryBuilder {
     this.skyMat.needsUpdate = true;
 
     if (theme === 'day') {
+      this.starField.visible = false;
       this.celestialCoreMat.color.setHex(0xfffbe6);
       this.celestialHaloMat.color.setHex(0xffe9be);
       this.celestialHaloMat.opacity = 0.72;
       this.celestialCore.scale.setScalar(1.0);
       this.celestialHalo.scale.set(95, 95, 1);
+      this.celestialOuterHalo.visible = false;
 
       this.cloudMat.color.setHex(0xfffbf2);
       this.cloudMat.opacity = 0.74;
       this.mountainBackMat.color.setHex(0x7c95ad);
       this.mountainMidMat.color.setHex(0x69827b);
       this.fujiSlopeMat.color.setHex(0x526985);
+      this.fujiSlopeMat.emissiveIntensity = 0;
       this.fujiSnowMat.color.setHex(0xf4f7fb);
+      this.fujiSnowMat.emissiveIntensity = 0;
+      this.fujiSnowMat.roughness = 0.72;
       this.lakeMat.color.setHex(0x5f85a3);
+      this.lakeMat.roughness = 0.22;
+      this.lakeMat.metalness = 0.22;
+      this.lakeMat.emissiveIntensity = 0;
+      if (this.lakeSheenMesh) this.lakeSheenMesh.visible = false;
       this.meadowMat.color.setHex(0xffffff);
       this.lanternCoreMat.emissiveIntensity = 0.25;
       this.petalMat.color.setHex(0xf5cdd6);
       this.petalMat.opacity = 0.86;
     } else if (theme === 'sunset') {
+      this.starField.visible = false;
       this.celestialCoreMat.color.setHex(0xffdfb0);
       this.celestialHaloMat.color.setHex(0xff9b54);
       this.celestialHaloMat.opacity = 0.92;
       this.celestialCore.scale.setScalar(1.35);
       this.celestialHalo.scale.set(145, 145, 1);
+      this.celestialOuterHalo.visible = true;
+      this.celestialOuterHaloMat.color.setHex(0xff8a3d);
+      this.celestialOuterHaloMat.opacity = 0.22;
+      this.celestialOuterHalo.scale.set(240, 240, 1);
 
       this.cloudMat.color.setHex(0xffd4ad);
       this.cloudMat.opacity = 0.78;
       this.mountainBackMat.color.setHex(0x6e5d78);
       this.mountainMidMat.color.setHex(0x5b5868);
       this.fujiSlopeMat.color.setHex(0x4c4863);
+      this.fujiSlopeMat.emissiveIntensity = 0;
       this.fujiSnowMat.color.setHex(0xf7dcd0);
+      this.fujiSnowMat.emissiveIntensity = 0;
+      this.fujiSnowMat.roughness = 0.72;
       this.lakeMat.color.setHex(0x886f85);
+      this.lakeMat.roughness = 0.22;
+      this.lakeMat.metalness = 0.22;
+      this.lakeMat.emissiveIntensity = 0;
+      if (this.lakeSheenMesh) this.lakeSheenMesh.visible = false;
       this.meadowMat.color.setHex(0xe8c7b0);
       this.lanternCoreMat.emissiveIntensity = 1.6;
       this.petalMat.color.setHex(0xf6c1bc);
       this.petalMat.opacity = 0.82;
     } else {
       // 'night'
-      this.celestialCoreMat.color.setHex(0xeaf2ff);
-      this.celestialHaloMat.color.setHex(0x9ec0f5);
-      this.celestialHaloMat.opacity = 0.58;
-      this.celestialCore.scale.setScalar(0.85);
-      this.celestialHalo.scale.set(82, 82, 1);
+      this.starField.visible = true;
+      this.celestialCoreMat.color.setHex(0xf4f8ff);
+      this.celestialHaloMat.color.setHex(0xb2d0ff);
+      this.celestialHaloMat.opacity = 0.78;
+      this.celestialCore.scale.setScalar(1.05);
+      this.celestialHalo.scale.set(130, 130, 1);
+      this.celestialOuterHalo.visible = true;
+      this.celestialOuterHaloMat.color.setHex(0x6f9ce8);
+      this.celestialOuterHaloMat.opacity = 0.34;
+      this.celestialOuterHalo.scale.set(210, 210, 1);
 
       this.cloudMat.color.setHex(0x3a4c6b);
       this.cloudMat.opacity = 0.52;
-      this.mountainBackMat.color.setHex(0x23314a);
-      this.mountainMidMat.color.setHex(0x1f2d40);
-      this.fujiSlopeMat.color.setHex(0x253652);
-      this.fujiSnowMat.color.setHex(0x9fb5d4);
-      this.lakeMat.color.setHex(0x293f5c);
+      this.mountainBackMat.color.setHex(0x212f48);
+      this.mountainMidMat.color.setHex(0x1d2b3e);
+      this.fujiSlopeMat.color.setHex(0x20314d);
+      this.fujiSlopeMat.emissive.setHex(0x12223b);
+      this.fujiSlopeMat.emissiveIntensity = 0.26;
+      this.fujiSnowMat.color.setHex(0xc8dcf7);
+      this.fujiSnowMat.emissive.setHex(0x5b82bd);
+      this.fujiSnowMat.emissiveIntensity = 0.42;
+      this.fujiSnowMat.roughness = 0.52;
+      this.lakeMat.color.setHex(0x284366);
+      this.lakeMat.roughness = 0.12;
+      this.lakeMat.metalness = 0.42;
+      this.lakeMat.emissive.setHex(0x1b3354);
+      this.lakeMat.emissiveIntensity = 0.38;
+      if (this.lakeSheenMesh) this.lakeSheenMesh.visible = true;
       this.meadowMat.color.setHex(0x526470);
       this.lanternCoreMat.emissiveIntensity = 2.4;
       this.petalMat.color.setHex(0xdcb9c6);
@@ -303,6 +416,11 @@ export class SceneryBuilder {
     const safeDt = Math.min(Math.max(dt, 0), 0.05);
     if (safeDt <= 0) return;
     this.clock += safeDt;
+
+    if (this.theme === 'night') {
+      this.starMat.opacity = 0.78 + Math.sin(this.clock * 1.45) * 0.14;
+      this.lakeSheenMat.opacity = 0.22 + Math.sin(this.clock * 1.1) * 0.05;
+    }
 
     const cx = this.center[0];
     const cz = this.center[1];
@@ -371,6 +489,7 @@ export class SceneryBuilder {
 
     this.celestialCore.position.set(x, y, z);
     this.celestialHalo.position.set(x, y, z);
+    this.celestialOuterHalo.position.set(x, y, z);
   }
 
   private rebuildScenery(): void {
@@ -391,6 +510,7 @@ export class SceneryBuilder {
     this.arenaSpan = Math.max(width, depth);
 
     this.skyDome.position.set(cx, 0, cz);
+    this.starField.position.set(cx, 0, cz);
 
     const halfW = width * 0.5;
     const halfD = depth * 0.5;
@@ -477,6 +597,24 @@ export class SceneryBuilder {
     lake.receiveShadow = true;
     this.dynamicDisposables.push(lakeGeo);
     this.envGroup.add(lake);
+
+    // Subtle moonlight sheen reflection path across the lake surface in night mode
+    const moonDir = SUN_MOON_DIRS.night;
+    const moonLen = Math.hypot(moonDir[0], moonDir[2]) || 1;
+    const sheenMidR = (lakeInner + lakeOuter) * 0.5;
+    const sheenGeo = new THREE.PlaneGeometry(58, 128);
+    sheenGeo.rotateX(-Math.PI * 0.5);
+    const sheen = new THREE.Mesh(sheenGeo, this.lakeSheenMat);
+    sheen.position.set(
+      cx + (moonDir[0] / moonLen) * sheenMidR,
+      -1.56,
+      cz + (moonDir[2] / moonLen) * sheenMidR
+    );
+    sheen.rotation.y = Math.atan2(moonDir[0], moonDir[2]);
+    sheen.visible = this.theme === 'night';
+    this.lakeSheenMesh = sheen;
+    this.dynamicDisposables.push(sheenGeo);
+    this.envGroup.add(sheen);
   }
 
   private buildMountainsAndFuji(cx: number, cz: number): void {
@@ -894,7 +1032,7 @@ export class SceneryBuilder {
   }
 
   private createSkyTexture(theme: SceneryTheme): THREE.CanvasTexture {
-    const w = 512;
+    const w = theme === 'night' ? 1024 : 512;
     const h = 512;
     const canvas = document.createElement('canvas');
     canvas.width = w;
@@ -913,26 +1051,55 @@ export class SceneryBuilder {
       grad.addColorStop(0.54, '#f3b87a');
       grad.addColorStop(1.0, '#f0c29e');
     } else {
-      grad.addColorStop(0.0, '#0a1122');
-      grad.addColorStop(0.4, '#15223a');
-      grad.addColorStop(0.56, '#1e2c48');
-      grad.addColorStop(1.0, '#162033');
+      grad.addColorStop(0.0, '#060b18');
+      grad.addColorStop(0.35, '#0f1c36');
+      grad.addColorStop(0.54, '#1b2c4e');
+      grad.addColorStop(1.0, '#131d33');
     }
 
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
     if (theme === 'night') {
+      // Subtle diagonal Milky Way glow band across upper hemisphere
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.24);
+      ctx.rotate(-0.22);
+      const bandGrad = ctx.createLinearGradient(0, -64, 0, 64);
+      bandGrad.addColorStop(0.0, 'rgba(130, 170, 235, 0)');
+      bandGrad.addColorStop(0.5, 'rgba(148, 184, 242, 0.08)');
+      bandGrad.addColorStop(1.0, 'rgba(130, 170, 235, 0)');
+      ctx.fillStyle = bandGrad;
+      ctx.fillRect(-w, -64, w * 2, 128);
+      ctx.restore();
+
       const rng = createSeededRng(31415);
-      for (let i = 0; i < 420; i++) {
+      const starColors = [
+        [235, 244, 255],
+        [205, 224, 255],
+        [255, 242, 214],
+      ] as const;
+      for (let i = 0; i < 760; i++) {
         const sx = rng() * w;
-        const sy = rng() * (h * 0.48);
-        const r = 0.5 + rng() * 1.1;
+        const sy = rng() * (h * 0.49);
+        const r = 0.55 + rng() * 1.35;
         const alpha = 0.25 + rng() * 0.72;
-        ctx.fillStyle = `rgba(235, 244, 255, ${alpha.toFixed(2)})`;
+        const [cr, cg, cb] = starColors[i % starColors.length];
+        ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${alpha.toFixed(2)})`;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
+
+        // Soft glint halo on brightest stars
+        if (i < 26) {
+          const glint = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 4.5);
+          glint.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, 0.55)`);
+          glint.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+          ctx.fillStyle = glint;
+          ctx.beginPath();
+          ctx.arc(sx, sy, r * 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -1011,6 +1178,7 @@ export class SceneryBuilder {
     this.cloudMesh = null;
     this.petals = [];
     this.petalMesh = null;
+    this.lakeSheenMesh = null;
 
     for (const item of this.dynamicDisposables) {
       item.dispose();
