@@ -3,15 +3,25 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { AudioEngine } from '../../audio/AudioEngine';
 import { buildCourse } from '../../course';
+import { buildCustomEditorCourse } from '../../course/customCourseBuilder';
+import { buildCustomMuralCourse } from '../../course/murals/customMuralGenerator';
 import { CameraDirector } from '../../engine/CameraDirector';
 import { SimulationEngine } from '../../engine/SimulationEngine';
 import { useBroadcastStore } from '../../store/useBroadcastStore';
-import type {
-  BroadcastEvent,
-  CourseDefinition,
-  DominoInstance,
-  SceneryTheme,
+import {
+  PIP_DESKTOP,
+  PIP_MOBILE,
+  type BroadcastEvent,
+  type CourseDefinition,
+  type DominoInstance,
+  type EditorBlueprint,
+  type GimmickDefinition,
+  type PipMode,
+  type SceneryTheme,
 } from '../../types/domino';
+import { CanvasVideoRecorder, captureCanvasPng } from '../../utils/mediaRecorder';
+import { AmplifierBuilder } from './AmplifierBuilder';
+import { EffectsBuilder } from './EffectsBuilder';
 import { LandmarkBuilder } from './LandmarkBuilder';
 import { MechanismBuilder } from './MechanismBuilder';
 import { PitagoraBuilder } from './PitagoraBuilder';
@@ -338,6 +348,7 @@ export function DominoCanvas() {
     });
     renderer.setPixelRatio(currentDpr);
     renderer.setSize(width, height);
+    renderer.autoClear = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = true;
@@ -354,6 +365,7 @@ export function DominoCanvas() {
     scene.fog = new THREE.FogExp2(0xdce8f4, 0.00105);
 
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.2, 1200);
+    const pipCamera = new THREE.PerspectiveCamera(45, 16 / 9, 0.3, 1200);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
@@ -415,11 +427,18 @@ export function DominoCanvas() {
     const pitagoraBuilder = new PitagoraBuilder();
     scene.add(pitagoraBuilder.group);
 
+    const amplifierBuilder = new AmplifierBuilder();
+    scene.add(amplifierBuilder.group);
+
+    const effectsBuilder = new EffectsBuilder();
+    scene.add(effectsBuilder.group);
+
     let shadowDirty = true;
 
     const applySceneryTheme = (theme: SceneryTheme) => {
       venue.setSceneryTheme(theme);
       scenery.setTheme(theme);
+      landmarkBuilder.setSceneryTheme(theme);
       shadowDirty = true;
       if (theme === 'day') {
         scene.background = new THREE.Color(0xdce8f4);
@@ -439,8 +458,14 @@ export function DominoCanvas() {
 
     const audioEngine = new AudioEngine();
     audioEngine.setMode(initialStore.audioMode);
+    audioEngine.setMasterVolume(initialStore.masterVolume);
+
+    const videoRecorder = new CanvasVideoRecorder();
+    let screenshotPending = false;
+    let isDisposed = false;
 
     let activeCourse: CourseDefinition = buildCourse(initialStore.courseId);
+    let monumentGimmicks: GimmickDefinition[] = [];
     let dominoIdToCourseIdx = new Map<number, number>();
     let dominoChunks: DominoChunk[] = [];
     let courseIdxToChunk = new Int32Array(0);
@@ -460,6 +485,9 @@ export function DominoCanvas() {
     const scratchColor = new THREE.Color();
     const camRight = new THREE.Vector3();
     const offsetVec = new THREE.Vector3();
+    const renderSize = new THREE.Vector2();
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
 
     const writeDominoMatrix = (mesh: THREE.InstancedMesh, idx: number, d: DominoInstance) => {
       scratchPos.set(d.position[0], d.position[1], d.position[2]);
@@ -576,19 +604,29 @@ export function DominoCanvas() {
       return totalZones > 0 && zoneIndex !== undefined && zoneIndex >= totalZones;
     };
 
+    const computeSpatial = (
+      pos: [number, number, number]
+    ): { dist: number; pan: number } => {
+      camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      if (camRight.lengthSq() > 0) {
+        camRight.normalize();
+      }
+      offsetVec.set(
+        pos[0] - camera.position.x,
+        pos[1] - camera.position.y,
+        pos[2] - camera.position.z
+      );
+      const dist = offsetVec.length();
+      const pan = dist > 0.001 ? offsetVec.divideScalar(dist).dot(camRight) : 0;
+      return { dist, pan };
+    };
+
     const handleBroadcastEvent = (event: BroadcastEvent) => {
       const store = useBroadcastStore.getState();
 
       switch (event.type) {
         case 'DOMINO_FALLEN': {
-          camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
-          offsetVec.set(
-            event.position[0] - camera.position.x,
-            event.position[1] - camera.position.y,
-            event.position[2] - camera.position.z
-          );
-          const dist = offsetVec.length();
-          const pan = dist > 0.001 ? offsetVec.divideScalar(dist).dot(camRight) : 0;
+          const { dist, pan } = computeSpatial(event.position);
           audioEngine.playDominoClack(dist, pan);
           break;
         }
@@ -607,6 +645,9 @@ export function DominoCanvas() {
           break;
         }
         case 'COMMENTARY': {
+          if (store.commentaryEnabled) {
+            store.setCommentary(event.cue);
+          }
           break;
         }
         case 'HAPPENING_STOPPED': {
@@ -617,13 +658,25 @@ export function DominoCanvas() {
           break;
         }
         case 'GIMMICK_TRIGGERED': {
+          const { dist, pan } = computeSpatial(event.gimmick.origin);
           if (event.gimmick.type === 'ball_run' || event.gimmick.type === 'seesaw') {
             audioEngine.playBallClank();
           } else if (event.gimmick.type === 'tower_collapse') {
             if (event.gimmick.collapseMechanism) {
-              audioEngine.playMechanismTrigger(event.gimmick.collapseMechanism);
+              audioEngine.playMechanismTrigger(
+                event.gimmick.collapseMechanism,
+                dist,
+                pan
+              );
             } else {
-              audioEngine.playTowerCrash();
+              const monumentScale = event.gimmick.monumentScale ?? 1;
+              cameraDirector.triggerShake(
+                Math.min(1.6, 0.55 + monumentScale * 0.45),
+                0.55
+              );
+              effectsBuilder.spawnImpactDust(event.gimmick.origin, monumentScale);
+              const timeScale = store.playbackSpeed * cameraDirector.getTimeScale();
+              audioEngine.playTowerCrash(dist, pan, timeScale);
             }
           } else if (event.gimmick.type === 'confetti') {
             audioEngine.playFanfare();
@@ -631,22 +684,59 @@ export function DominoCanvas() {
           break;
         }
         case 'GIMMICK_IMPACT': {
-          audioEngine.playTowerCrash();
+          const { dist, pan } = computeSpatial(event.gimmick.origin);
+          const monumentScale = event.gimmick.monumentScale ?? 1;
+          cameraDirector.triggerShake(
+            Math.min(1.6, 0.55 + monumentScale * 0.45),
+            0.55
+          );
+          effectsBuilder.spawnImpactDust(event.gimmick.origin, monumentScale);
+          const timeScale = store.playbackSpeed * cameraDirector.getTimeScale();
+          audioEngine.playTowerCrash(dist, pan, timeScale);
           break;
         }
         case 'PITAGORA_SOUND': {
-          audioEngine.playPitagoraSound(event.kind, event.noteIndex);
+          const { dist, pan } = event.position
+            ? computeSpatial(event.position)
+            : { dist: 8, pan: 0 };
+          audioEngine.playPitagoraSound(
+            event.kind,
+            event.noteIndex,
+            event.freqHz,
+            dist,
+            pan
+          );
           break;
         }
         case 'COURSE_COMPLETED': {
           store.updateTelemetry({
             fallenCount: event.totalCount,
             elapsedMs: event.elapsedMs,
+            monumentStats: engine.getMonumentStats(),
           });
           store.setCompleted(event.elapsedMs);
           audioEngine.playFanfare();
           audioEngine.updateCascadeDensity(0);
           audioEngine.setBgmPlaying(true, true);
+
+          const lastDomino = activeCourse.dominoes[activeCourse.dominoes.length - 1];
+          const center: [number, number, number] = lastDomino
+            ? [...lastDomino.position]
+            : [
+                (activeCourse.bounds.minX + activeCourse.bounds.maxX) * 0.5,
+                0,
+                (activeCourse.bounds.minZ + activeCourse.bounds.maxZ) * 0.5,
+              ];
+          const isNight = store.sceneryTheme === 'night';
+          effectsBuilder.launchFireworks(
+            center,
+            isNight ? 12 : 6,
+            isNight,
+            (pos) => {
+              const s = computeSpatial(pos);
+              audioEngine.playFireworkBurst(s.dist, s.pan);
+            }
+          );
           break;
         }
       }
@@ -661,10 +751,31 @@ export function DominoCanvas() {
     let wasBallSeesawMoving = false;
     let wasMechMoving = false;
     let wasPitagoraMoving = false;
+    let wasAmplifierMoving = false;
     let gimmicksForceSync = true;
     let lastReportedFallen = -1;
     let lastReportedTenthSec = -1;
     let lastReportedZoneId: string | null = null;
+    let lastReportedCollapsedBlocks = -1;
+    let lastReportedCollapsedMonuments = -1;
+    let lastReportedRecTenth = -1;
+    let wasFirstDominoTilted = false;
+
+    let highlightTimerId: number | null = null;
+    let highlightActive = false;
+    let isInternalHighlightSeek = false;
+
+    const stopHighlightReplay = () => {
+      if (highlightTimerId !== null) {
+        window.clearTimeout(highlightTimerId);
+        highlightTimerId = null;
+      }
+      highlightActive = false;
+      const store = useBroadcastStore.getState();
+      if (store.highlightReplayActive) {
+        store.setHighlightReplayActive(false);
+      }
+    };
 
     const markAllVisualsDirty = () => {
       gimmicksForceSync = true;
@@ -674,7 +785,11 @@ export function DominoCanvas() {
     };
 
     const mountCourse = (course: CourseDefinition) => {
+      stopHighlightReplay();
       activeCourse = course;
+      monumentGimmicks = course.gimmicks.filter(
+        (g) => g.type === 'tower_collapse' || g.type === 'domino_amplifier'
+      );
       venue.fitToBounds(course.bounds);
       venue.buildCourseProps(course.props);
       scenery.fitToBounds(course.bounds);
@@ -688,6 +803,8 @@ export function DominoCanvas() {
       const solver = engine.getGimmickSolver();
       mechanismBuilder.build(solver.getMechanismStates());
       pitagoraBuilder.build(solver);
+      amplifierBuilder.build(solver.getAmplifierStates());
+      effectsBuilder.clear();
 
       const tCount = solver.getTowerCount();
       towerDirty = new Array<boolean>(tCount).fill(true);
@@ -696,10 +813,14 @@ export function DominoCanvas() {
       wasBallSeesawMoving = false;
       wasMechMoving = false;
       wasPitagoraMoving = false;
+      wasAmplifierMoving = false;
+      wasFirstDominoTilted = false;
       markAllVisualsDirty();
       lastReportedFallen = -1;
       lastReportedTenthSec = -1;
       lastReportedZoneId = null;
+      lastReportedCollapsedBlocks = -1;
+      lastReportedCollapsedMonuments = -1;
 
       const currentStore = useBroadcastStore.getState();
       cameraDirector.setCourse(course);
@@ -714,6 +835,8 @@ export function DominoCanvas() {
         courseTitle: course.title,
         zones: course.zones,
         totalCount: course.totalDominoes,
+        zoneProgressRanges: engine.getZoneProgressRanges(),
+        monumentStats: engine.getMonumentStats(),
       });
     };
 
@@ -721,6 +844,7 @@ export function DominoCanvas() {
 
     // 5. Register imperative engine command handlers
     const triggerPushFirst = (strength = 1) => {
+      stopHighlightReplay();
       audioEngine.unlock();
       audioEngine.playPush();
       audioEngine.setBgmPlaying(true, false);
@@ -738,10 +862,138 @@ export function DominoCanvas() {
       audioEngine.setBgmPlaying(true, isFinaleZone(zoneIdx));
     };
 
+    const tipDominoAt = (dominoId: number, strength = 1.15) => {
+      const wasReady = engine.getPhase() === 'ready';
+      if (!engine.tipDominoAt(dominoId, strength)) return;
+      audioEngine.unlock();
+      audioEngine.playPush();
+      const store = useBroadcastStore.getState();
+      store.setPushCharge(0);
+      if (wasReady) {
+        store.setPhase('running');
+        const dIdx = dominoIdToCourseIdx.get(dominoId);
+        const domino = dIdx !== undefined ? activeCourse.dominoes[dIdx] : undefined;
+        const zone = domino
+          ? activeCourse.zones.find((z) => z.id === domino.zoneId)
+          : undefined;
+        audioEngine.setBgmPlaying(true, isFinaleZone(zone?.index));
+      }
+    };
+
+    const seekToProgress = (ratio: number, options?: { pause?: boolean }) => {
+      if (!isInternalHighlightSeek) {
+        stopHighlightReplay();
+      }
+      if (!options?.pause) {
+        audioEngine.unlock();
+      }
+      if (ratio <= 0.001) {
+        effectsBuilder.clear();
+      }
+      engine.seekToProgress(ratio, options);
+      syncAllDominoes();
+      markAllVisualsDirty();
+      const step = engine.step(0);
+      const mStats = engine.getMonumentStats();
+      const store = useBroadcastStore.getState();
+      store.setPhase(step.phase);
+      store.updateTelemetry({
+        fallenCount: step.fallenCount,
+        elapsedMs: step.elapsedMs,
+        currentZone: step.currentZone,
+        monumentStats: mStats,
+      });
+      lastReportedFallen = step.fallenCount;
+      lastReportedTenthSec = Math.floor(step.elapsedMs / 100);
+      lastReportedZoneId = step.currentZone?.id ?? null;
+      lastReportedCollapsedBlocks = mStats.collapsedBlocks;
+      lastReportedCollapsedMonuments = mStats.collapsedMonuments;
+      if (ratio <= 0.001) {
+        cameraDirector.setCourse(activeCourse);
+        cameraDirector.setMode(store.cameraMode);
+        cameraDirector.setSettings(store.cameraSettings);
+        audioEngine.setBgmPlaying(false);
+        audioEngine.updateCascadeDensity(0);
+      } else if (options?.pause) {
+        audioEngine.setBgmPlaying(false);
+        audioEngine.updateCascadeDensity(0);
+      } else if (step.phase === 'running') {
+        audioEngine.setBgmPlaying(true, isFinaleZone(step.currentZone?.index));
+      } else if (step.phase === 'completed') {
+        audioEngine.setBgmPlaying(true, true);
+        audioEngine.updateCascadeDensity(0);
+      }
+    };
+
+    const startHighlightReplay = () => {
+      stopHighlightReplay();
+      const rawStops = engine.getHighlightStops();
+      const ratios =
+        rawStops.length > 0
+          ? rawStops.map((s) => s.ratio)
+          : [0.1, 0.36, 0.62, 0.86];
+      if (ratios.length === 0) return;
+
+      const store = useBroadcastStore.getState();
+      if (store.cameraMode === 'orbit') {
+        store.setCameraMode('tv');
+      }
+      highlightActive = true;
+      store.setHighlightReplayActive(true);
+
+      let index = 0;
+      const runNextStop = () => {
+        if (isDisposed || !highlightActive) return;
+        if (index >= ratios.length) {
+          stopHighlightReplay();
+          return;
+        }
+        const ratio = ratios[index];
+        index += 1;
+        isInternalHighlightSeek = true;
+        try {
+          seekToProgress(ratio, { pause: false });
+        } finally {
+          isInternalHighlightSeek = false;
+        }
+        highlightTimerId = window.setTimeout(runNextStop, 6500);
+      };
+
+      runNextStop();
+    };
+
+    const toggleRecording = () => {
+      const store = useBroadcastStore.getState();
+      if (videoRecorder.isRecording()) {
+        const elapsed = videoRecorder.getElapsedMs();
+        store.setRecordingState(false, elapsed);
+        lastReportedRecTenth = -1;
+        void videoRecorder.stop().finally(() => {
+          if (!isDisposed) {
+            useBroadcastStore.getState().setRecordingState(false, 0);
+          }
+        });
+        return;
+      }
+
+      audioEngine.unlock();
+      const started = videoRecorder.start(
+        renderer.domElement,
+        audioEngine.getMediaStream()
+      );
+      lastReportedRecTenth = -1;
+      if (started) {
+        store.setRecordingState(true, 0);
+      } else {
+        store.setRecordingState(false, 0);
+      }
+    };
+
     useBroadcastStore.getState().registerHandlers({
       pushFirst: triggerPushFirst,
       rescueHappening: triggerRescue,
       jumpToZone: (zoneId: string) => {
+        stopHighlightReplay();
         audioEngine.unlock();
         cameraDirector.onCameraCue({
           triggerDominoId: 0,
@@ -752,53 +1004,29 @@ export function DominoCanvas() {
         syncAllDominoes();
         markAllVisualsDirty();
         const zone = activeCourse.zones.find((z) => z.id === zoneId) ?? null;
+        const mStats = engine.getMonumentStats();
         useBroadcastStore.getState().setPhase('running');
         useBroadcastStore.getState().updateTelemetry({
           currentZone: zone,
+          monumentStats: mStats,
         });
+        lastReportedCollapsedBlocks = mStats.collapsedBlocks;
+        lastReportedCollapsedMonuments = mStats.collapsedMonuments;
         audioEngine.setBgmPlaying(true, isFinaleZone(zone?.index));
       },
-      seekToProgress: (ratio: number, options?: { pause?: boolean }) => {
-        if (!options?.pause) {
-          audioEngine.unlock();
-        }
-        engine.seekToProgress(ratio, options);
-        syncAllDominoes();
-        markAllVisualsDirty();
-        const step = engine.step(0);
-        const store = useBroadcastStore.getState();
-        store.setPhase(step.phase);
-        store.updateTelemetry({
-          fallenCount: step.fallenCount,
-          elapsedMs: step.elapsedMs,
-          currentZone: step.currentZone,
-        });
-        lastReportedFallen = step.fallenCount;
-        lastReportedTenthSec = Math.floor(step.elapsedMs / 100);
-        lastReportedZoneId = step.currentZone?.id ?? null;
-        if (ratio <= 0.001) {
-          cameraDirector.setCourse(activeCourse);
-          cameraDirector.setMode(store.cameraMode);
-          cameraDirector.setSettings(store.cameraSettings);
-          audioEngine.setBgmPlaying(false);
-          audioEngine.updateCascadeDensity(0);
-        } else if (options?.pause) {
-          audioEngine.setBgmPlaying(false);
-          audioEngine.updateCascadeDensity(0);
-        } else if (step.phase === 'running') {
-          audioEngine.setBgmPlaying(true, isFinaleZone(step.currentZone?.index));
-        } else if (step.phase === 'completed') {
-          audioEngine.setBgmPlaying(true, true);
-          audioEngine.updateCascadeDensity(0);
-        }
-      },
+      seekToProgress,
       resetCourse: () => {
+        stopHighlightReplay();
+        effectsBuilder.clear();
         engine.reset();
         syncAllDominoes();
         markAllVisualsDirty();
+        wasFirstDominoTilted = false;
         lastReportedFallen = -1;
         lastReportedTenthSec = -1;
         lastReportedZoneId = null;
+        lastReportedCollapsedBlocks = -1;
+        lastReportedCollapsedMonuments = -1;
         cameraDirector.setCourse(activeCourse);
         cameraDirector.setMode(useBroadcastStore.getState().cameraMode);
         useBroadcastStore.getState().resetTelemetry();
@@ -808,6 +1036,27 @@ export function DominoCanvas() {
       setCourse: (nextCourseId: string) => {
         const nextCourse = buildCourse(nextCourseId);
         mountCourse(nextCourse);
+      },
+      tipDominoAt,
+      focusFront: () => {
+        cameraDirector.focusOnFront();
+      },
+      captureScreenshot: () => {
+        screenshotPending = true;
+      },
+      toggleRecording,
+      startHighlightReplay,
+      stopHighlightReplay,
+      loadCustomCourse: (course: CourseDefinition) => {
+        mountCourse(course);
+      },
+      loadCustomMural: (matrix: number[][], title: string) => {
+        const course = buildCustomMuralCourse(matrix, title);
+        mountCourse(course);
+      },
+      loadEditorBlueprint: (blueprint: EditorBlueprint) => {
+        const course = buildCustomEditorCourse(blueprint);
+        mountCourse(course);
       },
     });
 
@@ -825,10 +1074,19 @@ export function DominoCanvas() {
       if (state.audioMode !== prevState.audioMode) {
         audioEngine.setMode(state.audioMode);
       }
+      if (state.masterVolume !== prevState.masterVolume) {
+        audioEngine.setMasterVolume(state.masterVolume);
+      }
+      if (!state.commentaryEnabled && prevState.commentaryEnabled) {
+        state.setCommentary(null);
+      }
       if (state.sceneryTheme !== prevState.sceneryTheme) {
         applySceneryTheme(state.sceneryTheme);
       }
       if (state.phase !== prevState.phase) {
+        if (state.phase === 'paused') {
+          stopHighlightReplay();
+        }
         const enginePhase = engine.getPhase();
         if (state.phase === 'paused' && enginePhase === 'running') {
           engine.setPaused(true);
@@ -842,8 +1100,9 @@ export function DominoCanvas() {
       }
     });
 
-    // 7. Pointer interaction (Push #0 in ready, Rescue in happening_stopped)
+    // 7. Pointer interaction (Push #0 in ready, Touch-trigger topple, Rescue in happening_stopped)
     let isChargingPush = false;
+    let pointerDownOnCanvas = false;
     let chargeStartMs = 0;
     let pointerDownX = 0;
     let pointerDownY = 0;
@@ -854,12 +1113,17 @@ export function DominoCanvas() {
       if (e.button !== 0) return;
       audioEngine.unlock();
 
+      pointerDownOnCanvas = true;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
       pointerMovedDist = 0;
 
       const store = useBroadcastStore.getState();
-      if (store.phase === 'ready' && store.cameraMode !== 'orbit') {
+      if (
+        store.phase === 'ready' &&
+        store.cameraMode !== 'orbit' &&
+        !store.touchTriggerMode
+      ) {
         isChargingPush = true;
         chargeStartMs = performance.now();
         currentCharge = 0.25;
@@ -882,6 +1146,8 @@ export function DominoCanvas() {
 
     const handlePointerUp = (e: PointerEvent) => {
       if (e.button !== 0) return;
+      const wasDownOnCanvas = pointerDownOnCanvas;
+      pointerDownOnCanvas = false;
       const store = useBroadcastStore.getState();
 
       if (isChargingPush) {
@@ -894,9 +1160,68 @@ export function DominoCanvas() {
           return;
         }
         store.setPushCharge(0);
-      } else if (
+      }
+
+      if (!wasDownOnCanvas) return;
+
+      if (
+        pointerMovedDist < 8 &&
+        store.touchTriggerMode &&
+        store.phase !== 'happening_stopped'
+      ) {
+        const rect = domElem.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(pointerNdc, camera);
+          const ray = raycaster.ray;
+          const ox = ray.origin.x;
+          const oy = ray.origin.y;
+          const oz = ray.origin.z;
+          const dx = ray.direction.x;
+          const dy = ray.direction.y;
+          const dz = ray.direction.z;
+          const maxDistSq = 1.35 * 1.35;
+
+          let bestDomino: DominoInstance | null = null;
+          let bestDistSq = maxDistSq;
+          let bestRayT = Infinity;
+
+          const dominoes = activeCourse.dominoes;
+          for (let i = 0; i < dominoes.length; i++) {
+            const d = dominoes[i];
+            if (d.state !== 'standing') continue;
+            const px = d.position[0];
+            const py = d.position[1] + 0.5;
+            const pz = d.position[2];
+            const rayT = (px - ox) * dx + (py - oy) * dy + (pz - oz) * dz;
+            if (rayT <= 0) continue;
+            scratchPos.set(px, py, pz);
+            const distSq = ray.distanceSqToPoint(scratchPos);
+            if (distSq <= maxDistSq) {
+              const nearTie = Math.abs(distSq - bestDistSq) < 0.08;
+              if (
+                bestDomino === null ||
+                (nearTie ? rayT < bestRayT : distSq < bestDistSq)
+              ) {
+                bestDomino = d;
+                bestDistSq = distSq;
+                bestRayT = rayT;
+              }
+            }
+          }
+
+          if (bestDomino) {
+            tipDominoAt(bestDomino.id, 1.15);
+            return;
+          }
+        }
+      }
+
+      if (
         store.phase === 'ready' &&
         store.cameraMode === 'orbit' &&
+        !store.touchTriggerMode &&
         pointerMovedDist < 6
       ) {
         triggerPushFirst(1.0);
@@ -909,6 +1234,7 @@ export function DominoCanvas() {
     };
 
     const handlePointerCancel = () => {
+      pointerDownOnCanvas = false;
       if (isChargingPush) {
         isChargingPush = false;
         useBroadcastStore.getState().setPushCharge(0);
@@ -995,6 +1321,14 @@ export function DominoCanvas() {
         if (pitagoraMoving) anyMoved = true;
       }
       wasPitagoraMoving = pitagoraMoving;
+
+      // Domino Amplifiers
+      const amplifierMoving = solver.hasActiveAmplifierMotion();
+      if (gimmicksForceSync || amplifierMoving || wasAmplifierMoving) {
+        amplifierBuilder.sync(solver.getAmplifierStates());
+        if (amplifierMoving) anyMoved = true;
+      }
+      wasAmplifierMoving = amplifierMoving;
 
       // Per-tower collapse blocks (only re-upload matrices for dirty or moving towers)
       const towerMeshes = gimmickVisuals.towerMeshes;
@@ -1110,7 +1444,77 @@ export function DominoCanvas() {
         store.setPushCharge(currentCharge);
       }
 
-      const simDt = rawDt * store.playbackSpeed * cameraDirector.getTimeScale();
+      const updatePipCamera = (
+        cam: THREE.PerspectiveCamera,
+        mode: PipMode,
+        aspect: number
+      ) => {
+        if (Math.abs(cam.aspect - aspect) > 0.001) {
+          cam.aspect = aspect;
+          cam.updateProjectionMatrix();
+        }
+
+        if (mode === 'overview') {
+          const { minX, maxX, minZ, maxZ } = activeCourse.bounds;
+          const cx = (minX + maxX) * 0.5;
+          const cz = (minZ + maxZ) * 0.5;
+          const spanX = Math.max(12, maxX - minX);
+          const spanZ = Math.max(12, maxZ - minZ);
+          const fovRad = THREE.MathUtils.degToRad(cam.fov);
+          const halfTanY = Math.tan(fovRad * 0.5);
+          const halfTanX = halfTanY * Math.max(0.5, aspect);
+          const camHeight = Math.max(
+            26,
+            (spanZ * 0.58) / halfTanY,
+            (spanX * 0.58) / halfTanX
+          );
+          cam.position.set(cx, camHeight, cz + camHeight * 0.2);
+          cam.lookAt(cx, 0, cz);
+          return;
+        }
+
+        let nextGimmick: GimmickDefinition | null = null;
+        for (let i = 0; i < monumentGimmicks.length; i++) {
+          const g = monumentGimmicks[i];
+          const trigIdx = dominoIdToCourseIdx.get(g.triggerDominoId);
+          const trigDomino =
+            trigIdx !== undefined ? activeCourse.dominoes[trigIdx] : undefined;
+          if (trigDomino && trigDomino.state === 'standing') {
+            nextGimmick = g;
+            break;
+          }
+        }
+
+        if (nextGimmick) {
+          const [tx, ty, tz] = nextGimmick.origin;
+          const scale =
+            nextGimmick.monumentScale ??
+            (nextGimmick.amplifierMaxScale
+              ? nextGimmick.amplifierMaxScale * 0.5
+              : 1.0);
+          const dist = 12 + scale * 5.5;
+          const yaw = nextGimmick.directionYaw ?? 0;
+          const angle = yaw + Math.PI * 0.72;
+          cam.position.set(
+            tx + Math.sin(angle) * dist,
+            ty + 7.5 + scale * 3.5,
+            tz + Math.cos(angle) * dist
+          );
+          cam.lookAt(tx, ty + 2.0 + scale * 1.4, tz);
+        } else {
+          const finaleZone = activeCourse.zones[activeCourse.zones.length - 1];
+          const lastDomino =
+            activeCourse.dominoes[activeCourse.dominoes.length - 1];
+          const target =
+            finaleZone?.startPosition ?? lastDomino?.position ?? [0, 0, 0];
+          cam.position.set(target[0] + 14, target[1] + 15, target[2] + 16);
+          cam.lookAt(target[0], target[1] + 1.5, target[2]);
+        }
+      };
+
+      const effectiveTimeScale = store.playbackSpeed * cameraDirector.getTimeScale();
+      audioEngine.setTimeScale(effectiveTimeScale);
+      const simDt = rawDt * effectiveTimeScale;
       const step = engine.step(simDt);
 
       // Update spatially chunked InstancedMesh dominoes (only dirty chunks + partial range upload)
@@ -1158,8 +1562,53 @@ export function DominoCanvas() {
 
       const gimmickMoved = syncGimmickVisuals();
 
-      // Update beacon highlights
+      // Update first domino push-charge tilt & beacon highlights
       const firstDomino = activeCourse.dominoes[0];
+      if (step.phase === 'ready' && firstDomino && dominoChunks.length > 0) {
+        const cIdx = courseIdxToChunk[0];
+        const localIdx = courseIdxToLocal[0];
+        const chunk = dominoChunks[cIdx];
+        if (chunk) {
+          if (store.pushCharge > 0) {
+            scratchPos.set(
+              firstDomino.position[0],
+              firstDomino.position[1],
+              firstDomino.position[2]
+            );
+            scratchEuler.set(store.pushCharge * 0.28, firstDomino.yaw, 0, 'YXZ');
+            scratchQuat.setFromEuler(scratchEuler);
+            scratchMat.compose(scratchPos, scratchQuat, UNIT_SCALE);
+            chunk.mesh.setMatrixAt(localIdx, scratchMat);
+            const attr = chunk.mesh.instanceMatrix;
+            attr.clearUpdateRanges();
+            attr.addUpdateRange(localIdx * 16, 16);
+            attr.needsUpdate = true;
+            wasFirstDominoTilted = true;
+          } else if (wasFirstDominoTilted) {
+            writeDominoMatrix(chunk.mesh, localIdx, firstDomino);
+            const attr = chunk.mesh.instanceMatrix;
+            attr.clearUpdateRanges();
+            attr.addUpdateRange(localIdx * 16, 16);
+            attr.needsUpdate = true;
+            wasFirstDominoTilted = false;
+          }
+        }
+      } else if (wasFirstDominoTilted) {
+        if (firstDomino && dominoChunks.length > 0) {
+          const cIdx = courseIdxToChunk[0];
+          const localIdx = courseIdxToLocal[0];
+          const chunk = dominoChunks[cIdx];
+          if (chunk) {
+            writeDominoMatrix(chunk.mesh, localIdx, firstDomino);
+            const attr = chunk.mesh.instanceMatrix;
+            attr.clearUpdateRanges();
+            attr.addUpdateRange(localIdx * 16, 16);
+            attr.needsUpdate = true;
+          }
+        }
+        wasFirstDominoTilted = false;
+      }
+
       if (step.phase === 'ready' && firstDomino) {
         startBeacon.visible = true;
         const bob = Math.sin(nowMs * 0.0045) * 0.12;
@@ -1169,10 +1618,12 @@ export function DominoCanvas() {
           firstDomino.position[2]
         );
         startBeacon.rotation.z = nowMs * 0.002;
-        const pulse = 1 + Math.sin(nowMs * 0.006) * 0.08;
+        const pulse = 1 + Math.sin(nowMs * 0.006) * 0.08 + store.pushCharge * 0.35;
         startBeacon.scale.set(pulse, pulse, pulse);
+        startRingMat.emissiveIntensity = 0.65 + store.pushCharge * 1.4;
       } else {
         startBeacon.visible = false;
+        startRingMat.emissiveIntensity = 0.65;
       }
 
       const stalledId = engine.getStalledDominoId();
@@ -1203,8 +1654,9 @@ export function DominoCanvas() {
         step.phase === 'running' ? engine.getActiveFallingCount() : 0
       );
 
-      // Scenery (drifting clouds & sakura petals)
+      // Scenery (drifting clouds & sakura petals) & particle effects
       scenery.update(rawDt);
+      effectsBuilder.update(rawDt);
 
       // Camera & smart shadow focus
       cameraDirector.update(rawDt, {
@@ -1228,6 +1680,16 @@ export function DominoCanvas() {
         shadowDirty = false;
       }
 
+      // Recording timer update
+      if (videoRecorder.isRecording()) {
+        const elapsedRecMs = videoRecorder.getElapsedMs();
+        const recTenth = Math.floor(elapsedRecMs / 100);
+        if (recTenth !== lastReportedRecTenth) {
+          lastReportedRecTenth = recTenth;
+          store.setRecordingState(true, elapsedRecMs);
+        }
+      }
+
       // Throttled & deduplicated telemetry updates (~100ms)
       if (
         nowMs - lastTelemetryMs >= TELEMETRY_INTERVAL_MS ||
@@ -1235,35 +1697,78 @@ export function DominoCanvas() {
       ) {
         const tenthSec = Math.floor(step.elapsedMs / 100);
         const zoneId = step.currentZone?.id ?? null;
+        const mStats = engine.getMonumentStats();
         if (
           step.fallenCount !== lastReportedFallen ||
           tenthSec !== lastReportedTenthSec ||
           zoneId !== lastReportedZoneId ||
-          step.phase !== lastLoggedPhase
+          step.phase !== lastLoggedPhase ||
+          mStats.collapsedBlocks !== lastReportedCollapsedBlocks ||
+          mStats.collapsedMonuments !== lastReportedCollapsedMonuments
         ) {
           lastTelemetryMs = nowMs;
           lastLoggedPhase = step.phase;
           lastReportedFallen = step.fallenCount;
           lastReportedTenthSec = tenthSec;
           lastReportedZoneId = zoneId;
+          lastReportedCollapsedBlocks = mStats.collapsedBlocks;
+          lastReportedCollapsedMonuments = mStats.collapsedMonuments;
           store.updateTelemetry({
             fallenCount: step.fallenCount,
             totalCount: activeCourse.totalDominoes,
             elapsedMs: step.elapsedMs,
             currentZone: step.currentZone,
+            monumentStats: mStats,
           });
         } else {
           lastTelemetryMs = nowMs;
         }
       }
 
+      // Multi-pass rendering (main view -> clean PNG screenshot -> optional PiP inset)
+      renderer.getSize(renderSize);
+      const w = renderSize.x;
+      const h = renderSize.y;
+      renderer.setViewport(0, 0, w, h);
+      renderer.setScissorTest(false);
+      renderer.clear();
       renderer.render(scene, camera);
+
+      if (screenshotPending) {
+        screenshotPending = false;
+        captureCanvasPng(renderer.domElement);
+      }
+
+      if (store.pipEnabled && store.hudVisible && w > 0 && h > 0) {
+        const pipCfg = w >= 640 ? PIP_DESKTOP : PIP_MOBILE;
+        const pw = Math.min(pipCfg.width, Math.max(64, w - 24));
+        const ph = Math.min(pipCfg.height, Math.max(48, h - 24));
+        const px = Math.max(0, w - pipCfg.right - pw);
+        const py = Math.max(0, h - pipCfg.top - ph);
+
+        updatePipCamera(pipCamera, store.pipMode, pw / ph);
+
+        renderer.setScissorTest(true);
+        renderer.setScissor(px, py, pw, ph);
+        renderer.setViewport(px, py, pw, ph);
+        renderer.clearDepth();
+        renderer.render(scene, pipCamera);
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, w, h);
+      }
     };
 
     rafId = window.requestAnimationFrame(animate);
 
     // 11. Full cleanup on unmount
     return () => {
+      isDisposed = true;
+      stopHighlightReplay();
+      if (videoRecorder.isRecording()) {
+        void videoRecorder.stop();
+      }
+      useBroadcastStore.getState().setRecordingState(false, 0);
+
       window.cancelAnimationFrame(rafId);
       unsubscribeStore();
       useBroadcastStore.getState().registerHandlers(null);
@@ -1280,6 +1785,8 @@ export function DominoCanvas() {
       landmarkBuilder.dispose();
       mechanismBuilder.dispose();
       pitagoraBuilder.dispose();
+      amplifierBuilder.dispose();
+      effectsBuilder.dispose();
       scenery.dispose();
       venue.dispose();
       disposeGimmickVisuals(scene, gimmickVisuals);
