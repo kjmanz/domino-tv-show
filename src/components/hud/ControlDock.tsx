@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Camera,
   ChevronDown,
+  Crosshair,
   Eye,
   EyeOff,
   Music,
@@ -8,6 +10,7 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -29,6 +32,7 @@ const CAMERA_OPTIONS: Array<{ mode: CameraMode; label: string }> = [
   { mode: 'drone', label: '追従' },
   { mode: 'overhead', label: '俯瞰' },
   { mode: 'orbit', label: '自由' },
+  { mode: 'fpv', label: 'FPV' },
 ];
 
 const SCENERY_OPTIONS: Array<{ theme: SceneryTheme; label: string }> = [
@@ -161,6 +165,35 @@ const CAMERA_SLIDERS: Array<{
   },
 ];
 
+interface ToggleSwitchRowProps {
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+}
+
+function ToggleSwitchRow({ label, checked, onToggle }: ToggleSwitchRowProps) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] font-medium text-slate-200">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={onToggle}
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+          checked ? 'bg-amber-400' : 'bg-slate-700'
+        }`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 rounded-full bg-slate-950 transition-transform ${
+            checked ? 'translate-x-4.5' : 'translate-x-1'
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
+
 export function ControlDock() {
   const hudVisible = useBroadcastStore((s) => s.hudVisible);
   const toggleHud = useBroadcastStore((s) => s.toggleHud);
@@ -173,11 +206,23 @@ export function ControlDock() {
   const resetCameraSettings = useBroadcastStore((s) => s.resetCameraSettings);
   const audioMode = useBroadcastStore((s) => s.audioMode);
   const setAudioMode = useBroadcastStore((s) => s.setAudioMode);
+  const masterVolume = useBroadcastStore((s) => s.masterVolume);
+  const setMasterVolume = useBroadcastStore((s) => s.setMasterVolume);
+  const commentaryEnabled = useBroadcastStore((s) => s.commentaryEnabled);
+  const setCommentaryEnabled = useBroadcastStore((s) => s.setCommentaryEnabled);
+  const showMode = useBroadcastStore((s) => s.showMode);
+  const setShowMode = useBroadcastStore((s) => s.setShowMode);
+  const pipEnabled = useBroadcastStore((s) => s.pipEnabled);
+  const setPipEnabled = useBroadcastStore((s) => s.setPipEnabled);
+  const touchTriggerMode = useBroadcastStore((s) => s.touchTriggerMode);
+  const setTouchTriggerMode = useBroadcastStore((s) => s.setTouchTriggerMode);
+  const isRecording = useBroadcastStore((s) => s.isRecording);
   const sceneryTheme = useBroadcastStore((s) => s.sceneryTheme);
   const setSceneryTheme = useBroadcastStore((s) => s.setSceneryTheme);
   const playbackSpeed = useBroadcastStore((s) => s.playbackSpeed);
   const setPlaybackSpeed = useBroadcastStore((s) => s.setPlaybackSpeed);
   const zones = useBroadcastStore((s) => s.zones);
+  const zoneProgressRanges = useBroadcastStore((s) => s.zoneProgressRanges);
   const currentZone = useBroadcastStore((s) => s.currentZone);
   const fallenCount = useBroadcastStore((s) => s.fallenCount);
   const totalCount = useBroadcastStore((s) => s.totalCount);
@@ -232,6 +277,17 @@ export function ControlDock() {
   const previewRatio =
     isScrubbing && scrubRatio !== null ? scrubRatio : hoverRatio;
   const audioMeta = AUDIO_CYCLE[audioMode];
+
+  const hasProgressRanges = zoneProgressRanges.length > 0;
+  const findRangeForZone = (zoneId: string, idx: number) => {
+    if (!hasProgressRanges) return undefined;
+    return (
+      zoneProgressRanges.find((r) => r.zoneId === zoneId) ??
+      (zoneProgressRanges.length === zones.length
+        ? zoneProgressRanges[idx]
+        : undefined)
+    );
+  };
 
   const computeRatio = (clientX: number): number => {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -288,6 +344,22 @@ export function ControlDock() {
 
   const findMatchingZone = (ratio: number) => {
     if (zones.length === 0) return null;
+    if (hasProgressRanges) {
+      const exactRange = zoneProgressRanges.find(
+        (r) => ratio >= r.startRatio && ratio <= r.endRatio
+      );
+      if (exactRange) {
+        const matched = zones.find((z) => z.id === exactRange.zoneId);
+        if (matched) return matched;
+      }
+      let fallbackRange = zoneProgressRanges[0];
+      for (const r of zoneProgressRanges) {
+        if (r.startRatio <= ratio) fallbackRange = r;
+      }
+      const matched = zones.find((z) => z.id === fallbackRange.zoneId);
+      if (matched) return matched;
+    }
+
     const estDomino = Math.round(ratio * totalCount);
     const exact = zones.find(
       (z) => estDomino >= z.startDominoId && estDomino <= z.endDominoId
@@ -315,21 +387,21 @@ export function ControlDock() {
   };
 
   return (
-    <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2 pb-2.5 sm:px-4 sm:pb-3.5">
+    <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2 pb-2 sm:px-4 sm:pb-3.5">
       <div className="relative mx-auto max-w-5xl">
-        {/* Camera Work Tuning Floating Panel (anchored bottom-right above dock) */}
+        {/* Settings & Camera Tuning Floating Panel (anchored bottom-right above dock) */}
         {tuningOpen && (
-          <div className="pointer-events-auto absolute right-0 bottom-full mb-2.5 w-72 rounded-2xl border border-white/12 bg-slate-950/80 p-3.5 shadow-2xl backdrop-blur-md sm:w-80">
+          <div className="pointer-events-auto absolute right-0 bottom-full mb-2.5 max-h-[68vh] w-72 overflow-y-auto rounded-2xl border border-white/12 bg-slate-950/88 p-3.5 shadow-2xl backdrop-blur-md sm:w-80">
             <div className="mb-2.5 flex items-center justify-between">
               <span className="text-xs font-semibold text-white">
-                カメラ調整
+                設定・カメラ調整
               </span>
               <button
                 type="button"
                 onClick={resetCameraSettings}
                 className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
               >
-                リセット
+                カメラリセット
               </button>
             </div>
 
@@ -347,7 +419,7 @@ export function ControlDock() {
               ))}
             </div>
 
-            {/* Live sliders */}
+            {/* Live camera sliders */}
             <div className="flex flex-col gap-2">
               {CAMERA_SLIDERS.map((slider) => {
                 const value = cameraSettings[slider.key];
@@ -377,8 +449,31 @@ export function ControlDock() {
               })}
             </div>
 
+            {/* Master Volume Slider */}
+            <div className="mt-3 border-t border-white/10 pt-2.5">
+              <label className="flex flex-col gap-0.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-medium text-slate-200">マスター音量</span>
+                  <span className="tabular-nums font-medium text-white">
+                    {Math.round(masterVolume * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round(masterVolume * 100)}
+                  onChange={(e) =>
+                    setMasterVolume(Number(e.target.value) / 100)
+                  }
+                  className="h-1.5 w-full cursor-pointer accent-amber-300"
+                />
+              </label>
+            </div>
+
             {/* Scenery Theme 3-pill selector */}
-            <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5">
+            <div className="mt-2.5 flex items-center justify-between border-t border-white/10 pt-2.5">
               <span className="text-[11px] font-medium text-slate-200">
                 風景
               </span>
@@ -403,32 +498,41 @@ export function ControlDock() {
               </div>
             </div>
 
-            {/* Auto Slow-Mo toggle */}
-            <div className="mt-2.5 flex items-center justify-between border-t border-white/10 pt-2.5">
-              <span className="text-[11px] font-medium text-slate-200">
-                自動スロー
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={cameraSettings.autoSlowMo}
-                onClick={() =>
+            {/* Feature Toggles */}
+            <div className="mt-2.5 flex flex-col gap-2 border-t border-white/10 pt-2.5">
+              <ToggleSwitchRow
+                label="自動スロー"
+                checked={cameraSettings.autoSlowMo}
+                onToggle={() =>
                   updateCameraSettings({
                     autoSlowMo: !cameraSettings.autoSlowMo,
                   })
                 }
-                className={`relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full transition-colors ${
-                  cameraSettings.autoSlowMo ? 'bg-amber-400' : 'bg-slate-700'
-                }`}
-              >
-                <span
-                  className={`inline-block h-3.5 w-3.5 rounded-full bg-slate-950 transition-transform ${
-                    cameraSettings.autoSlowMo
-                      ? 'translate-x-4.5'
-                      : 'translate-x-1'
-                  }`}
-                />
-              </button>
+              />
+              <ToggleSwitchRow
+                label="実況テロップ"
+                checked={commentaryEnabled}
+                onToggle={() => setCommentaryEnabled(!commentaryEnabled)}
+              />
+              <ToggleSwitchRow
+                label="ハプニング特番"
+                checked={showMode === 'happening'}
+                onToggle={() =>
+                  setShowMode(
+                    showMode === 'happening' ? 'perfect' : 'happening'
+                  )
+                }
+              />
+              <ToggleSwitchRow
+                label="PiP小窓"
+                checked={pipEnabled}
+                onToggle={() => setPipEnabled(!pipEnabled)}
+              />
+              <ToggleSwitchRow
+                label="タッチ起爆"
+                checked={touchTriggerMode}
+                onToggle={() => setTouchTriggerMode(!touchTriggerMode)}
+              />
             </div>
           </div>
         )}
@@ -447,8 +551,8 @@ export function ControlDock() {
         </div>
 
         {/* Main Floating Dock */}
-        <div className="pointer-events-auto flex flex-col gap-2 rounded-2xl border border-white/12 bg-slate-950/75 px-3 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-md sm:px-4">
-          {/* Interactive YouTube-style Scrubbable Seek Bar + Zone 1-6 dots */}
+        <div className="pointer-events-auto flex flex-col gap-1.5 rounded-2xl border border-white/12 bg-slate-950/75 px-2.5 py-2 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-md sm:gap-2 sm:px-4 sm:py-2.5">
+          {/* Interactive Scrubbable Seek Bar + Zone dots */}
           <div
             ref={trackRef}
             onPointerDown={handleTrackPointerDown}
@@ -458,7 +562,7 @@ export function ControlDock() {
             onPointerLeave={() => {
               if (!isScrubbing) setHoverRatio(null);
             }}
-            className="group/seek relative flex h-6 cursor-pointer touch-none select-none items-center"
+            className="group/seek relative flex h-5 cursor-pointer touch-none select-none items-center sm:h-6"
           >
             {/* Visual Track */}
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15 transition-all group-hover/seek:h-2">
@@ -483,46 +587,55 @@ export function ControlDock() {
             />
 
             {/* Floating Hover / Scrub Preview Tooltip */}
-            {previewRatio !== null && (!hoveringZoneDot || isScrubbing) && (() => {
-              const estDomino = Math.round(previewRatio * totalCount);
-              const matchingZone = findMatchingZone(previewRatio);
-              const clampedLeft = Math.min(92, Math.max(8, previewRatio * 100));
-              return (
-                <div
-                  style={{ left: `${clampedLeft}%` }}
-                  className="pointer-events-none absolute bottom-full z-30 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1 text-center text-[11px] shadow-xl backdrop-blur-md"
-                >
-                  <div className="flex items-center justify-center gap-1.5 font-semibold text-white">
-                    <span className="tabular-nums text-amber-300">
-                      {Math.round(previewRatio * 100)}%
-                    </span>
-                    <span className="text-white/30">|</span>
-                    <span className="tabular-nums">
-                      {formatNumber(estDomino)}枚
-                    </span>
-                  </div>
-                  {matchingZone && (
-                    <div className="text-[10px] text-slate-300">
-                      {formatZoneTitle(matchingZone.name)}
+            {previewRatio !== null &&
+              (!hoveringZoneDot || isScrubbing) &&
+              (() => {
+                const estDomino = Math.round(previewRatio * totalCount);
+                const matchingZone = findMatchingZone(previewRatio);
+                const clampedLeft = Math.min(
+                  92,
+                  Math.max(8, previewRatio * 100)
+                );
+                return (
+                  <div
+                    style={{ left: `${clampedLeft}%` }}
+                    className="pointer-events-none absolute bottom-full z-30 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/15 bg-slate-950/90 px-2.5 py-1 text-center text-[11px] shadow-xl backdrop-blur-md"
+                  >
+                    <div className="flex items-center justify-center gap-1.5 font-semibold text-white">
+                      <span className="tabular-nums text-amber-300">
+                        {Math.round(previewRatio * 100)}%
+                      </span>
+                      <span className="text-white/30">|</span>
+                      <span className="tabular-nums">
+                        {formatNumber(estDomino)}枚
+                      </span>
                     </div>
-                  )}
-                </div>
-              );
-            })()}
+                    {matchingZone && (
+                      <div className="text-[10px] text-slate-300">
+                        {formatZoneTitle(matchingZone.name)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             {zones.map((zone, idx) => {
-              const ratio =
-                totalCount > 0
-                  ? Math.min(
-                      0.96,
-                      Math.max(0.02, zone.startDominoId / totalCount)
-                    )
+              const range = findRangeForZone(zone.id, idx);
+              const rawRatio = range
+                ? range.startRatio
+                : totalCount > 0
+                  ? zone.startDominoId / totalCount
                   : zones.length > 1
-                    ? (idx / zones.length) * 0.92 + 0.02
+                    ? idx / zones.length
                     : 0.02;
+              const ratio = Math.min(0.96, Math.max(0.02, rawRatio));
+              const progressRatio =
+                totalCount > 0 ? fallenCount / totalCount : 0;
               const isActive = currentZone?.id === zone.id;
-              const isCleared =
-                phase === 'completed' || fallenCount >= zone.endDominoId;
+              const isCleared = range
+                ? phase === 'completed' ||
+                  progressRatio >= range.endRatio - 0.0001
+                : phase === 'completed' || fallenCount >= zone.endDominoId;
 
               return (
                 <button
@@ -554,13 +667,13 @@ export function ControlDock() {
           </div>
 
           {/* Main Controls Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
             {/* a. Playback */}
-            <div className="flex items-center gap-1">
+            <div className="order-1 flex items-center gap-1">
               <button
                 type="button"
                 onClick={handlePlayPause}
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white text-slate-950 transition hover:bg-amber-200"
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-white text-slate-950 transition hover:bg-amber-200 sm:h-8 sm:w-8"
                 title={phase === 'running' ? '一時停止' : '再生'}
               >
                 {phase === 'running' ? (
@@ -573,16 +686,16 @@ export function ControlDock() {
               <button
                 type="button"
                 onClick={() => handlers?.resetCourse()}
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/15 hover:text-white"
-                title="最初からリセット"
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/15 hover:text-white sm:h-8 sm:w-8"
+                title="最初からリセット (R)"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            {/* b. Speed adjustment */}
-            <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-2.5 py-1">
-              <span className="tabular-nums w-8 text-[11px] font-semibold text-amber-300">
+            {/* b. Speed adjustment (secondary on mobile, inline on sm+) */}
+            <div className="order-3 flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 sm:order-2 sm:gap-2 sm:px-2.5 sm:py-1">
+              <span className="tabular-nums w-7 text-[10px] font-semibold text-amber-300 sm:w-8 sm:text-[11px]">
                 {playbackSpeed.toFixed(1)}x
               </span>
               <input
@@ -592,10 +705,10 @@ export function ControlDock() {
                 step={0.1}
                 value={playbackSpeed}
                 onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
-                className="h-1 w-16 cursor-pointer accent-amber-300 sm:w-20"
+                className="h-1 w-12 cursor-pointer accent-amber-300 sm:w-20"
                 aria-label="再生速度"
               />
-              <div className="hidden items-center gap-0.5 sm:flex">
+              <div className="hidden items-center gap-0.5 md:flex">
                 {SPEED_PRESETS.map((speed) => {
                   const active = Math.abs(playbackSpeed - speed) < 0.05;
                   return (
@@ -616,46 +729,89 @@ export function ControlDock() {
               </div>
             </div>
 
-            {/* c. Camera mode pills */}
-            <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-white/5 p-0.5">
-              {CAMERA_OPTIONS.map((opt) => {
-                const active = cameraMode === opt.mode;
-                return (
-                  <button
-                    key={opt.mode}
-                    type="button"
-                    onClick={() => setCameraMode(opt.mode)}
-                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                      active
-                        ? 'bg-white text-slate-950'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+            {/* c. Camera mode pills + orbit Focus Front */}
+            <div className="order-2 flex items-center gap-1 sm:order-3">
+              <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-white/5 p-0.5">
+                {CAMERA_OPTIONS.map((opt) => {
+                  const active = cameraMode === opt.mode;
+                  return (
+                    <button
+                      key={opt.mode}
+                      type="button"
+                      onClick={() => setCameraMode(opt.mode)}
+                      className={`cursor-pointer rounded-full px-2 py-0.5 text-[10px] font-medium transition sm:px-2.5 sm:py-1 sm:text-[11px] ${
+                        active
+                          ? 'bg-white text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {cameraMode === 'orbit' && (
+                <button
+                  type="button"
+                  onClick={() => handlers?.focusFront?.()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-300/35 bg-amber-300/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 transition hover:bg-amber-300/25 sm:px-2.5 sm:py-1 sm:text-[11px]"
+                  title="先頭ドミノへ移動 (F)"
+                >
+                  <Crosshair className="h-3 w-3" />
+                  <span>先頭へ</span>
+                </button>
+              )}
             </div>
 
-            {/* d & e. Camera tuning + Audio + UI Hide */}
-            <div className="flex items-center gap-1.5">
+            {/* d & e. Media buttons + Settings + Audio + UI Hide */}
+            <div className="order-4 flex items-center gap-1 sm:gap-1.5">
+              <button
+                type="button"
+                onClick={() => handlers?.captureScreenshot?.()}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/15 hover:text-white sm:h-auto sm:w-auto sm:gap-1 sm:px-2 sm:py-1"
+                title="スクリーンショット (C)"
+                aria-label="スクリーンショット"
+              >
+                <Camera className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlers?.toggleRecording?.()}
+                className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border transition sm:h-auto sm:w-auto sm:gap-1 sm:px-2 sm:py-1 ${
+                  isRecording
+                    ? 'border-red-400/60 bg-red-500/25 text-red-200 hover:bg-red-500/35'
+                    : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/15 hover:text-white'
+                }`}
+                title={isRecording ? '録画を停止' : '録画を開始'}
+                aria-label={isRecording ? '録画を停止' : '録画を開始'}
+              >
+                {isRecording ? (
+                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.9)]" />
+                ) : (
+                  <Video className="h-3.5 w-3.5" />
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={() => setTuningOpen((open) => !open)}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-medium transition sm:gap-1.5 sm:px-2.5 sm:text-[11px] ${
                   tuningOpen
                     ? 'border-amber-300/70 bg-amber-300/20 text-amber-200'
                     : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/15 hover:text-white'
                 }`}
+                title="設定・カメラ調整"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>カメラ調整</span>
+                <span>設定</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setAudioMode(audioMeta.next)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/15 hover:text-white"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/15 hover:text-white sm:px-2.5"
                 title={`音声: ${audioMeta.label}`}
               >
                 {audioMode === 'full' ? (
@@ -671,7 +827,7 @@ export function ControlDock() {
               <button
                 type="button"
                 onClick={hideDock}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/15 hover:text-white"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-medium text-slate-200 transition hover:bg-white/15 hover:text-white sm:px-2.5 sm:text-[11px]"
                 title="操作バーとUIを隠す (H)"
               >
                 <EyeOff className="h-3.5 w-3.5" />

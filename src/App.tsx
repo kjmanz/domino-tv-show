@@ -2,7 +2,10 @@ import { useEffect } from 'react';
 import { DominoCanvas } from './components/scene/DominoCanvas';
 import {
   BroadcastHud,
+  CommentaryBar,
   ControlDock,
+  CourseEditorModal,
+  MuralGeneratorModal,
   ResultModal,
   StartOverlay,
 } from './components/hud';
@@ -32,6 +35,9 @@ export default function App() {
       }
 
       const state = useBroadcastStore.getState();
+      if (state.muralModalOpen || state.editorModalOpen) {
+        return;
+      }
 
       switch (event.key) {
         case '1':
@@ -45,6 +51,9 @@ export default function App() {
           break;
         case '4':
           state.setCameraMode('orbit');
+          break;
+        case '5':
+          state.setCameraMode('fpv');
           break;
         case ' ':
           event.preventDefault();
@@ -65,6 +74,22 @@ export default function App() {
         case 'h':
         case 'H':
           state.toggleHud();
+          break;
+        case 'p':
+        case 'P':
+          state.setPipEnabled(!state.pipEnabled);
+          break;
+        case 't':
+        case 'T':
+          state.setTouchTriggerMode(!state.touchTriggerMode);
+          break;
+        case 'f':
+        case 'F':
+          state.handlers?.focusFront?.();
+          break;
+        case 'c':
+        case 'C':
+          state.handlers?.captureScreenshot?.();
           break;
         case '-':
         case '[':
@@ -108,9 +133,12 @@ export default function App() {
     <main className="relative h-full w-full overflow-hidden bg-slate-950">
       <DominoCanvas />
       <BroadcastHud />
+      <CommentaryBar />
       <StartOverlay />
       <ControlDock />
       <ResultModal />
+      <MuralGeneratorModal />
+      <CourseEditorModal />
     </main>
   );
 }
