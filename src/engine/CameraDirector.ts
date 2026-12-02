@@ -49,6 +49,25 @@ export class CameraDirector {
   private readonly lookAtVelocity = new THREE.Vector3();
   private initialized = false;
 
+  private shakeRemaining = 0;
+  private shakeDuration = 0;
+  private shakeIntensity = 0;
+  private shakePhase = 0;
+  private readonly lastAppliedShake = new THREE.Vector3();
+
+  private focusTransition: {
+    elapsed: number;
+    duration: number;
+    startPos: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    endPos: THREE.Vector3;
+    endTarget: THREE.Vector3;
+  } | null = null;
+
+  private readonly onControlsStart = (): void => {
+    this.focusTransition = null;
+  };
+
   constructor(
     camera: THREE.PerspectiveCamera,
     controls: OrbitControls,
@@ -57,10 +76,18 @@ export class CameraDirector {
     this.camera = camera;
     this.controls = controls;
     this.course = course;
+    this.controls.addEventListener('start', this.onControlsStart);
     this.setCourse(course);
   }
 
   public setCourse(course: CourseDefinition): void {
+    this.camera.position.sub(this.lastAppliedShake);
+    this.lastAppliedShake.set(0, 0, 0);
+    this.shakeRemaining = 0;
+    this.shakeDuration = 0;
+    this.shakeIntensity = 0;
+    this.focusTransition = null;
+
     this.course = course;
     this.activeCue = null;
     this.cueMinDist = Infinity;
@@ -130,11 +157,81 @@ export class CameraDirector {
       this.posVelocity.set(0, 0, 0);
       this.lookAtVelocity.set(0, 0, 0);
     } else if (mode !== 'orbit') {
+      this.focusTransition = null;
       this.controls.enabled = false;
       if (prevMode === 'orbit') {
         this.posVelocity.set(0, 0, 0);
         this.lookAtVelocity.set(0, 0, 0);
       }
+    }
+  }
+
+  public triggerShake(intensity: number, durationSec = 0.45): void {
+    const clampedIntensity = Math.max(0, Math.min(2.5, intensity));
+    const clampedDuration = Math.max(0.05, Math.min(3.0, durationSec));
+    const currentAmp =
+      this.shakeDuration > 0
+        ? this.shakeIntensity * (this.shakeRemaining / this.shakeDuration)
+        : 0;
+    if (clampedIntensity >= currentAmp) {
+      this.shakeIntensity = clampedIntensity;
+      this.shakeDuration = clampedDuration;
+      this.shakeRemaining = clampedDuration;
+    }
+  }
+
+  public focusOnFront(): void {
+    const first = this.course.dominoes[0];
+    const fxPos = this.frontInitialized
+      ? this.smoothedFront.x
+      : first
+        ? first.position[0]
+        : 0;
+    const fyPos = this.frontInitialized
+      ? this.smoothedFront.y
+      : first
+        ? first.position[1]
+        : 0;
+    const fzPos = this.frontInitialized
+      ? this.smoothedFront.z
+      : first
+        ? first.position[2]
+        : 0;
+    const yaw = this.frontInitialized
+      ? this.smoothedYaw
+      : first
+        ? first.yaw
+        : 0;
+
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+
+    if (this.mode === 'orbit') {
+      const startPos = this.camera.position.clone().sub(this.lastAppliedShake);
+      const endTarget = new THREE.Vector3(
+        fxPos + fx * 1.4,
+        fyPos + 0.65,
+        fzPos + fz * 1.4
+      );
+      const endPos = new THREE.Vector3(
+        fxPos - fx * 6.5 + rx * 4.5,
+        fyPos + 4.8,
+        fzPos - fz * 6.5 + rz * 4.5
+      );
+      this.focusTransition = {
+        elapsed: 0,
+        duration: 0.55,
+        startPos,
+        startTarget: this.controls.target.clone(),
+        endPos,
+        endTarget,
+      };
+    } else if (this.mode === 'tv') {
+      this.activeCue = null;
+      this.cueMinDist = Infinity;
+      this.anchorYawLocked = false;
     }
   }
 
@@ -156,6 +253,32 @@ export class CameraDirector {
   public update(dt: number, state: CameraUpdateState): void {
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
     this.idleClock += safeDt;
+
+    // Remove previous frame's transient shake offset so damping/OrbitControls stay drift-free
+    this.camera.position.sub(this.lastAppliedShake);
+    this.lastAppliedShake.set(0, 0, 0);
+
+    if (this.shakeRemaining > 0 && this.shakeDuration > 0) {
+      this.shakePhase += safeDt * 58;
+      const norm = this.shakeRemaining / this.shakeDuration;
+      const amp = this.shakeIntensity * norm * norm;
+      this.lastAppliedShake.set(
+        (Math.sin(this.shakePhase * 1.13) + 0.5 * Math.cos(this.shakePhase * 2.71)) *
+          0.67 *
+          amp,
+        (Math.cos(this.shakePhase * 1.47) + 0.5 * Math.sin(this.shakePhase * 3.19)) *
+          0.55 *
+          amp,
+        (Math.sin(this.shakePhase * 1.89 + 1.2) +
+          0.5 * Math.cos(this.shakePhase * 2.41)) *
+          0.67 *
+          amp
+      );
+      this.shakeRemaining = Math.max(0, this.shakeRemaining - safeDt);
+      if (this.shakeRemaining === 0) {
+        this.shakeIntensity = 0;
+      }
+    }
 
     if (this.slowMoRemaining > 0) {
       this.slowMoRemaining = Math.max(0, this.slowMoRemaining - safeDt);
@@ -179,9 +302,34 @@ export class CameraDirector {
 
     // Free user Orbit mode: never fight OrbitControls
     if (this.mode === 'orbit') {
+      if (this.focusTransition) {
+        this.focusTransition.elapsed += safeDt;
+        const t = Math.min(
+          1,
+          this.focusTransition.elapsed / Math.max(0.01, this.focusTransition.duration)
+        );
+        const ease = 1 - Math.pow(1 - t, 3);
+        this.camera.position.lerpVectors(
+          this.focusTransition.startPos,
+          this.focusTransition.endPos,
+          ease
+        );
+        this.controls.target.lerpVectors(
+          this.focusTransition.startTarget,
+          this.focusTransition.endTarget,
+          ease
+        );
+        if (t >= 1) {
+          this.focusTransition = null;
+        }
+      }
       this.controls.enabled = true;
       this.controls.update();
       this.currentLookAt.copy(this.controls.target);
+      if (this.lastAppliedShake.lengthSq() > 0) {
+        this.camera.position.add(this.lastAppliedShake);
+        this.camera.lookAt(this.controls.target);
+      }
       return;
     }
 
@@ -311,6 +459,21 @@ export class CameraDirector {
       );
       this.applySettingsTransform();
       dampingLambda = 2.6;
+    } else if (this.mode === 'fpv') {
+      const fx = Math.sin(this.smoothedYaw);
+      const fz = Math.cos(this.smoothedYaw);
+      this.desiredPos.set(
+        trackedFront[0] - fx * 2.4,
+        trackedFront[1] + 1.15,
+        trackedFront[2] - fz * 2.4
+      );
+      this.desiredLookAt.set(
+        trackedFront[0] + fx * 5.8,
+        trackedFront[1] + 0.55,
+        trackedFront[2] + fz * 5.8
+      );
+      this.applySettingsTransform();
+      dampingLambda = 4.6;
     } else {
       // 'tv' mode
       dampingLambda = this.computeTvCuePose(trackedFront);
@@ -342,7 +505,14 @@ export class CameraDirector {
     }
 
     this.controls.target.copy(this.currentLookAt);
+    if (this.lastAppliedShake.lengthSq() > 0) {
+      this.camera.position.add(this.lastAppliedShake);
+    }
     this.camera.lookAt(this.currentLookAt);
+  }
+
+  public dispose(): void {
+    this.controls.removeEventListener('start', this.onControlsStart);
   }
 
   private smoothDampVec3(

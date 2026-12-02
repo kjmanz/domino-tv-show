@@ -5,11 +5,26 @@ import type {
   CourseDefinition,
   DominoInstance,
   GimmickDefinition,
+  MonumentShape,
+  MonumentStats,
   PlaybackPhase,
   ShowMode,
   ZoneDefinition,
+  ZoneProgressRange,
 } from '../types/domino';
 import { GimmickSolver } from './GimmickSolver';
+
+const MONUMENT_LABELS: Record<MonumentShape, string> = {
+  cylinder_tower: 'ドミノタワー',
+  torii_monument: '巨大鳥居',
+  pagoda_monument: '五重塔',
+  castle_monument: '天守閣',
+  pyramid_monument: 'ピラミッド',
+  colosseum_monument: 'コロッセオ',
+  arc_monument: '凱旋門',
+  eiffel_monument: 'エッフェル塔',
+  tokyo_tower_monument: '東京タワー',
+};
 
 export interface SimulationStepResult {
   dirtyDominoIds: number[];
@@ -251,6 +266,120 @@ export class SimulationEngine {
 
   public getActiveFallingCount(): number {
     return this.fallingIds.size;
+  }
+
+  public getMonumentStats(): MonumentStats {
+    return this.gimmickSolver.getMonumentStats();
+  }
+
+  public getZoneProgressRanges(): ZoneProgressRange[] {
+    const zones = [...this.course.zones].sort((a, b) => a.index - b.index);
+    if (zones.length === 0) return [];
+
+    const len = this.course.dominoes.length;
+    if (len === 0) {
+      return zones.map((z) => ({
+        zoneId: z.id,
+        index: z.index,
+        name: z.name,
+        startRatio: 0,
+        endRatio: 0,
+      }));
+    }
+
+    const minRankByZone = new Map<string, number>();
+    const maxRankByZone = new Map<string, number>();
+    for (let i = 0; i < len; i++) {
+      const zId = this.course.dominoes[i].zoneId;
+      const rank = this.causalRank[i];
+      const curMin = minRankByZone.get(zId);
+      if (curMin === undefined || rank < curMin) minRankByZone.set(zId, rank);
+      const curMax = maxRankByZone.get(zId);
+      if (curMax === undefined || rank > curMax) maxRankByZone.set(zId, rank);
+    }
+
+    const ranges: ZoneProgressRange[] = [];
+    let prevStart = 0;
+    let prevEnd = 0;
+
+    for (const z of zones) {
+      const minRank = minRankByZone.get(z.id);
+      const maxRank = maxRankByZone.get(z.id);
+      let startRatio: number;
+      let endRatio: number;
+
+      if (minRank !== undefined && maxRank !== undefined) {
+        startRatio = Math.max(prevStart, Math.min(1, minRank / len));
+        endRatio = Math.max(startRatio, Math.min(1, (maxRank + 1) / len));
+      } else {
+        startRatio = Math.max(prevStart, prevEnd);
+        endRatio = startRatio;
+      }
+
+      prevStart = startRatio;
+      prevEnd = endRatio;
+      ranges.push({
+        zoneId: z.id,
+        index: z.index,
+        name: z.name,
+        startRatio,
+        endRatio,
+      });
+    }
+
+    return ranges;
+  }
+
+  public getHighlightStops(): Array<{ gimmickId: string; ratio: number; label: string }> {
+    const len = this.course.dominoes.length;
+    if (len === 0) return [];
+
+    const stops: Array<{ gimmickId: string; ratio: number; label: string }> = [];
+    for (const g of this.course.gimmicks) {
+      if (g.type !== 'tower_collapse') continue;
+      const idx = this.idToIndex.get(g.triggerDominoId);
+      if (idx === undefined) continue;
+
+      const rank = this.causalRank[idx];
+      const leadRank = Math.max(0, rank - 30);
+      const ratio = Math.max(0, Math.min(0.98, leadRank / len));
+      const shape = g.monumentShape ?? 'cylinder_tower';
+      const label = g.flagLabel ?? MONUMENT_LABELS[shape] ?? 'モニュメント';
+      stops.push({
+        gimmickId: g.id,
+        ratio,
+        label,
+      });
+    }
+
+    stops.sort((a, b) => a.ratio - b.ratio);
+    return stops;
+  }
+
+  public tipDominoAt(dominoId: number, strength = 1.15): boolean {
+    if (this.phase !== 'ready' && this.phase !== 'running') return false;
+    const domino = this.getDomino(dominoId);
+    if (!domino || domino.state !== 'standing') return false;
+
+    const clampedStrength = Math.max(0.25, Math.min(2.0, strength));
+    if (this.phase === 'ready') {
+      this.pendingResumeFrontier = [];
+      this.pendingResumeGimmicks = [];
+      this.phase = 'running';
+      this.elapsedMs = 0;
+      this.idleCheckTimer = 0;
+
+      const zone = this.zoneById.get(domino.zoneId);
+      if (zone) {
+        this.currentZone = zone;
+        this.onEvent({ type: 'ZONE_ENTERED', zone });
+      } else if (this.currentZone) {
+        this.onEvent({ type: 'ZONE_ENTERED', zone: this.currentZone });
+      }
+    }
+
+    this.tipDomino(dominoId, 6.8 + clampedStrength * 3.8, true);
+    return true;
   }
 
   public setShowMode(mode: ShowMode): void {
@@ -923,8 +1052,14 @@ export class SimulationEngine {
         (gimmick) => {
           this.onEvent({ type: 'GIMMICK_IMPACT', gimmick });
         },
-        (kind, noteIndex) => {
-          this.onEvent({ type: 'PITAGORA_SOUND', kind, noteIndex });
+        (kind, noteIndex, freqHz, position) => {
+          this.onEvent({
+            type: 'PITAGORA_SOUND',
+            kind,
+            noteIndex,
+            freqHz,
+            position,
+          });
         }
       );
     }

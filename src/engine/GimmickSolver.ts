@@ -2,6 +2,7 @@ import type {
   CollapseMechanism,
   GimmickDefinition,
   MonumentShape,
+  MonumentStats,
   PitagoraSoundKind,
 } from '../types/domino';
 
@@ -115,6 +116,23 @@ export interface HelixRenderState {
   rotationZ: number;
   flagAngle: number;
   flagLabel: string;
+  active: boolean;
+}
+
+export interface AmplifierDominoState {
+  scale: number;
+  angle: number;
+  angularVelocity: number;
+  position: [number, number, number];
+  color: number;
+  state: 'standing' | 'falling' | 'fallen';
+}
+
+export interface AmplifierRenderState {
+  id: string;
+  origin: [number, number, number];
+  directionYaw: number;
+  dominoes: AmplifierDominoState[];
   active: boolean;
 }
 
@@ -290,6 +308,34 @@ interface HelixSim {
   active: boolean;
 }
 
+interface AmplifierDominoSim extends AmplifierDominoState {
+  restAngle: number;
+  propagated: boolean;
+  bounced: boolean;
+  soundEmitted: boolean;
+}
+
+interface AmplifierSim {
+  def: GimmickDefinition;
+  origin: [number, number, number];
+  directionYaw: number;
+  dominoes: AmplifierDominoSim[];
+  triggered: boolean;
+  targetFired: boolean;
+  settled: boolean;
+  active: boolean;
+}
+
+const AMPLIFIER_PALETTE = [
+  0xf2ece1,
+  0xe7d2b0,
+  0xdfb482,
+  0xd8935c,
+  0xcf7244,
+  0xd28b42,
+  0xd4a44c,
+];
+
 const TOWER_BLOCK_COUNT = 72;
 const CONFETTI_PARTICLE_COUNT = 360;
 
@@ -389,6 +435,7 @@ export class GimmickSolver {
   private pendulums: PendulumSim[] = [];
   private carts: CartSim[] = [];
   private helices: HelixSim[] = [];
+  private amplifiers: AmplifierSim[] = [];
   private gimmickById = new Map<string, { kind: string; index: number }>();
 
   constructor(
@@ -409,6 +456,7 @@ export class GimmickSolver {
     this.pendulums = [];
     this.carts = [];
     this.helices = [];
+    this.amplifiers = [];
     this.gimmickById.clear();
 
     for (const def of this.definitions) {
@@ -706,6 +754,61 @@ export class GimmickSolver {
             active: true,
           });
           this.gimmickById.set(def.id, { kind: 'marble_helix', index });
+          break;
+        }
+        case 'domino_amplifier': {
+          const steps = Math.max(2, Math.round(def.amplifierSteps ?? 7));
+          const maxScale = Math.max(1.0, def.amplifierMaxScale ?? 3.6);
+          let directionYaw = def.directionYaw ?? 0;
+          if (def.directionYaw === undefined && def.endPosition) {
+            const dx = def.endPosition[0] - def.origin[0];
+            const dz = def.endPosition[2] - def.origin[2];
+            if (Math.hypot(dx, dz) > 0.1) {
+              directionYaw = Math.atan2(dx, dz);
+            }
+          }
+          const fx = Math.sin(directionYaw);
+          const fz = Math.cos(directionYaw);
+          const dominoes: AmplifierDominoSim[] = [];
+          let offset = 0;
+          for (let i = 0; i < steps; i++) {
+            const t = steps > 1 ? i / (steps - 1) : 1;
+            const scale = 0.65 + (maxScale - 0.65) * t;
+            const colorIdx = Math.min(
+              AMPLIFIER_PALETTE.length - 1,
+              Math.round(t * (AMPLIFIER_PALETTE.length - 1))
+            );
+            dominoes.push({
+              scale,
+              angle: 0,
+              angularVelocity: 0,
+              position: [
+                def.origin[0] + fx * offset,
+                def.origin[1],
+                def.origin[2] + fz * offset,
+              ],
+              color: AMPLIFIER_PALETTE[colorIdx],
+              state: 'standing',
+              restAngle: i < steps - 1 ? 1.18 : 1.46,
+              propagated: false,
+              bounced: false,
+              soundEmitted: false,
+            });
+            offset += 0.52 * scale;
+          }
+
+          const index = this.amplifiers.length;
+          this.amplifiers.push({
+            def,
+            origin: [...def.origin],
+            directionYaw,
+            dominoes,
+            triggered: false,
+            targetFired: false,
+            settled: false,
+            active: true,
+          });
+          this.gimmickById.set(def.id, { kind: 'domino_amplifier', index });
           break;
         }
       }
@@ -1643,6 +1746,22 @@ export class GimmickSolver {
         helix.active = false;
       }
     }
+
+    for (const amp of this.amplifiers) {
+      if (completedGimmickIds.has(amp.def.id)) {
+        amp.triggered = true;
+        amp.targetFired = true;
+        amp.settled = true;
+        for (const d of amp.dominoes) {
+          d.angle = d.restAngle;
+          d.angularVelocity = 0;
+          d.state = 'fallen';
+          d.propagated = true;
+          d.bounced = true;
+          d.soundEmitted = true;
+        }
+      }
+    }
   }
 
   public trigger(gimmickId: string): void {
@@ -1711,6 +1830,16 @@ export class GimmickSolver {
       helix.triggered = true;
       helix.active = true;
       helix.duDt = 0.24;
+    } else if (entry.kind === 'domino_amplifier') {
+      const amp = this.amplifiers[entry.index];
+      if (!amp || amp.triggered) return;
+      amp.triggered = true;
+      amp.active = true;
+      const first = amp.dominoes[0];
+      if (first) {
+        first.state = 'falling';
+        first.angularVelocity = 8.5 / Math.pow(first.scale, 0.45);
+      }
     }
   }
 
@@ -1872,7 +2001,12 @@ export class GimmickSolver {
     onTargetTriggered: (targetDominoId: number) => void,
     onGimmickEvent?: (gimmick: GimmickDefinition) => void,
     onMechanismImpact?: (gimmick: GimmickDefinition) => void,
-    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+    onPitagoraSound?: (
+      kind: PitagoraSoundKind,
+      noteIndex?: number,
+      freqHz?: number,
+      position?: [number, number, number]
+    ) => void
   ): void {
     if (dt <= 0) return;
     const clampedDt = Math.min(dt, 0.05);
@@ -1905,6 +2039,12 @@ export class GimmickSolver {
       onPitagoraSound
     );
     this.updateHelices(
+      clampedDt,
+      onTargetTriggered,
+      onGimmickEvent,
+      onPitagoraSound
+    );
+    this.updateAmplifiers(
       clampedDt,
       onTargetTriggered,
       onGimmickEvent,
@@ -2170,7 +2310,12 @@ export class GimmickSolver {
     dt: number,
     onTargetTriggered: (targetDominoId: number) => void,
     onGimmickEvent?: (gimmick: GimmickDefinition) => void,
-    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+    onPitagoraSound?: (
+      kind: PitagoraSoundKind,
+      noteIndex?: number,
+      freqHz?: number,
+      position?: [number, number, number]
+    ) => void
   ): void {
     for (const xylo of this.xylophones) {
       if (!xylo.triggered) continue;
@@ -2203,15 +2348,24 @@ export class GimmickSolver {
       while (xylo.nextBarIndex < 8) {
         const barU = 0.12 + xylo.nextBarIndex * 0.105;
         if (u < barU) break;
-        xylo.barBounce[xylo.nextBarIndex] = 1.0;
-        onPitagoraSound?.('xylophone', xylo.nextBarIndex);
+        const barIdx = xylo.nextBarIndex;
+        xylo.barBounce[barIdx] = 1.0;
+        const notes = xylo.def.xylophoneNotes;
+        const freqHz =
+          notes && notes.length > 0 ? notes[barIdx % notes.length] : undefined;
+        const barPos: [number, number, number] = [
+          xylo.start[0] + (xylo.end[0] - xylo.start[0]) * barU,
+          xylo.start[1] + (xylo.end[1] - xylo.start[1]) * barU,
+          xylo.start[2] + (xylo.end[2] - xylo.start[2]) * barU,
+        ];
+        onPitagoraSound?.('xylophone', barIdx, freqHz, barPos);
         xylo.nextBarIndex += 1;
       }
 
       if (!xylo.targetFired && xylo.progressDist >= xylo.totalDist * 0.94) {
         xylo.targetFired = true;
         xylo.flagTarget = Math.PI * 0.5;
-        onPitagoraSound?.('flag_pop');
+        onPitagoraSound?.('flag_pop', undefined, undefined, xylo.end);
         if (xylo.def.targetDominoId !== undefined) {
           onTargetTriggered(xylo.def.targetDominoId);
         }
@@ -2230,7 +2384,12 @@ export class GimmickSolver {
     dt: number,
     onTargetTriggered: (targetDominoId: number) => void,
     onGimmickEvent?: (gimmick: GimmickDefinition) => void,
-    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+    onPitagoraSound?: (
+      kind: PitagoraSoundKind,
+      noteIndex?: number,
+      freqHz?: number,
+      position?: [number, number, number]
+    ) => void
   ): void {
     for (const pend of this.pendulums) {
       if (!pend.triggered) continue;
@@ -2252,7 +2411,7 @@ export class GimmickSolver {
         while (pend.nextClackIndex < 4) {
           const clackTime = 0.24 + pend.nextClackIndex * 0.04;
           if (t < clackTime) break;
-          onPitagoraSound?.('pendulum_clack', pend.nextClackIndex);
+          onPitagoraSound?.('pendulum_clack', pend.nextClackIndex, undefined, pend.origin);
           pend.nextClackIndex += 1;
         }
         const midPhase = (t - 0.24) / 0.16;
@@ -2262,7 +2421,7 @@ export class GimmickSolver {
         pend.angles[3] = pulse;
       } else if (t < 0.68) {
         while (pend.nextClackIndex < 4) {
-          onPitagoraSound?.('pendulum_clack', pend.nextClackIndex);
+          onPitagoraSound?.('pendulum_clack', pend.nextClackIndex, undefined, pend.origin);
           pend.nextClackIndex += 1;
         }
         pend.angles[1] = 0;
@@ -2289,7 +2448,7 @@ export class GimmickSolver {
       if (!pend.targetFired && pend.angles[4] >= 0.48) {
         pend.targetFired = true;
         pend.flagTarget = Math.PI * 0.5;
-        onPitagoraSound?.('flag_pop');
+        onPitagoraSound?.('flag_pop', undefined, undefined, pend.origin);
         if (pend.def.targetDominoId !== undefined) {
           onTargetTriggered(pend.def.targetDominoId);
         }
@@ -2302,14 +2461,19 @@ export class GimmickSolver {
     dt: number,
     onTargetTriggered: (targetDominoId: number) => void,
     onGimmickEvent?: (gimmick: GimmickDefinition) => void,
-    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+    onPitagoraSound?: (
+      kind: PitagoraSoundKind,
+      noteIndex?: number,
+      freqHz?: number,
+      position?: [number, number, number]
+    ) => void
   ): void {
     for (const cart of this.carts) {
       if (!cart.triggered) continue;
 
       if (cart.launchSoundPending) {
         cart.launchSoundPending = false;
-        onPitagoraSound?.('cart_launch');
+        onPitagoraSound?.('cart_launch', undefined, undefined, cart.start);
       }
 
       if (cart.gateFlagAngle < cart.gateFlagTarget) {
@@ -2338,7 +2502,11 @@ export class GimmickSolver {
       if (!cart.gatePopped && nextU >= 0.48) {
         cart.gatePopped = true;
         cart.gateFlagTarget = Math.PI * 0.5;
-        onPitagoraSound?.('flag_pop');
+        onPitagoraSound?.('flag_pop', undefined, undefined, [
+          cart.start[0] + (cart.end[0] - cart.start[0]) * nextU,
+          cart.start[1] + (cart.end[1] - cart.start[1]) * nextU,
+          cart.start[2] + (cart.end[2] - cart.start[2]) * nextU,
+        ]);
       }
 
       if (!cart.targetFired && cart.progressDist >= cart.totalDist * 0.95) {
@@ -2361,7 +2529,12 @@ export class GimmickSolver {
     dt: number,
     onTargetTriggered: (targetDominoId: number) => void,
     onGimmickEvent?: (gimmick: GimmickDefinition) => void,
-    onPitagoraSound?: (kind: PitagoraSoundKind, noteIndex?: number) => void
+    onPitagoraSound?: (
+      kind: PitagoraSoundKind,
+      noteIndex?: number,
+      freqHz?: number,
+      position?: [number, number, number]
+    ) => void
   ): void {
     for (const helix of this.helices) {
       if (!helix.triggered) continue;
@@ -2407,14 +2580,14 @@ export class GimmickSolver {
         const quarterTick = Math.floor(theta / (Math.PI * 0.5));
         if (quarterTick > helix.lastQuarterTick) {
           helix.lastQuarterTick = quarterTick;
-          onPitagoraSound?.('helix_tick', quarterTick);
+          onPitagoraSound?.('helix_tick', quarterTick, undefined, helix.ballPosition);
         }
       }
 
       if (!helix.targetFired && helix.u >= 0.96) {
         helix.targetFired = true;
         helix.flagTarget = Math.PI * 0.5;
-        onPitagoraSound?.('flag_pop');
+        onPitagoraSound?.('flag_pop', undefined, undefined, helix.endPosition);
         if (helix.def.targetDominoId !== undefined) {
           onTargetTriggered(helix.def.targetDominoId);
         }
@@ -2425,6 +2598,76 @@ export class GimmickSolver {
         helix.u = 1;
         helix.duDt = 0;
         helix.settled = true;
+      }
+    }
+  }
+
+  private updateAmplifiers(
+    dt: number,
+    onTargetTriggered: (targetDominoId: number) => void,
+    onGimmickEvent?: (gimmick: GimmickDefinition) => void,
+    onPitagoraSound?: (
+      kind: PitagoraSoundKind,
+      noteIndex?: number,
+      freqHz?: number,
+      position?: [number, number, number]
+    ) => void
+  ): void {
+    const tipThreshold = 0.38;
+    for (const amp of this.amplifiers) {
+      if (!amp.triggered || amp.settled) continue;
+
+      let allFallen = true;
+      const count = amp.dominoes.length;
+      for (let i = 0; i < count; i++) {
+        const d = amp.dominoes[i];
+        if (d.state === 'fallen') continue;
+        allFallen = false;
+        if (d.state !== 'falling') continue;
+
+        if (!d.soundEmitted) {
+          d.soundEmitted = true;
+          onPitagoraSound?.('amplifier_thump', i, undefined, d.position);
+        }
+
+        const gravityTorque =
+          (30.0 / Math.pow(Math.max(0.5, d.scale), 0.65)) *
+          Math.sin(d.angle + 0.18);
+        d.angularVelocity += gravityTorque * dt;
+        d.angle += d.angularVelocity * dt;
+
+        if (!d.propagated && d.angle >= tipThreshold) {
+          d.propagated = true;
+          if (i + 1 < count) {
+            const next = amp.dominoes[i + 1];
+            if (next.state === 'standing') {
+              next.state = 'falling';
+              next.angularVelocity = 8.5 / Math.pow(next.scale, 0.45);
+            }
+          } else if (!amp.targetFired) {
+            amp.targetFired = true;
+            if (amp.def.targetDominoId !== undefined) {
+              onTargetTriggered(amp.def.targetDominoId);
+            }
+            onGimmickEvent?.(amp.def);
+          }
+        }
+
+        if (d.angle >= d.restAngle) {
+          if (!d.bounced && d.angularVelocity > 1.5) {
+            d.angle = d.restAngle;
+            d.angularVelocity = -d.angularVelocity * 0.14;
+            d.bounced = true;
+          } else {
+            d.angle = d.restAngle;
+            d.angularVelocity = 0;
+            d.state = 'fallen';
+          }
+        }
+      }
+
+      if (allFallen) {
+        amp.settled = true;
       }
     }
   }
@@ -2503,6 +2746,38 @@ export class GimmickSolver {
       if (!helix.settled || helix.flagAngle < helix.flagTarget - 0.002) return true;
     }
     return false;
+  }
+
+  public hasActiveAmplifierMotion(): boolean {
+    for (const amp of this.amplifiers) {
+      if (amp.triggered && !amp.settled) return true;
+    }
+    return false;
+  }
+
+  public getMonumentStats(): MonumentStats {
+    let totalBlocks = 0;
+    let collapsedMonuments = 0;
+    let collapsedBlocks = 0;
+
+    for (const t of this.towers) {
+      totalBlocks += t.blocks.length;
+      if (t.collapseStarted) {
+        collapsedMonuments += 1;
+        for (const b of t.blocks) {
+          if (b.active) {
+            collapsedBlocks += 1;
+          }
+        }
+      }
+    }
+
+    return {
+      collapsedBlocks,
+      totalBlocks,
+      collapsedMonuments,
+      totalMonuments: this.towers.length,
+    };
   }
 
   public hasActiveConfettiMotion(): boolean {
@@ -2670,6 +2945,9 @@ export class GimmickSolver {
     for (const h of this.helices) {
       if (h.triggered && !h.targetFired) return true;
     }
+    for (const a of this.amplifiers) {
+      if (a.triggered && !a.targetFired) return true;
+    }
     return false;
   }
 
@@ -2734,6 +3012,19 @@ export class GimmickSolver {
           position: [pend.origin[0], pend.origin[1] + 0.8, pend.origin[2]],
           yaw: pend.directionYaw,
         };
+      }
+    }
+    for (const amp of this.amplifiers) {
+      if (amp.triggered && !amp.settled) {
+        for (let i = amp.dominoes.length - 1; i >= 0; i--) {
+          const d = amp.dominoes[i];
+          if (d.state === 'falling') {
+            return {
+              position: [...d.position],
+              yaw: amp.directionYaw,
+            };
+          }
+        }
       }
     }
     return null;
@@ -2882,6 +3173,23 @@ export class GimmickSolver {
       flagAngle: helix.flagAngle,
       flagLabel: helix.flagLabel,
       active: helix.active,
+    }));
+  }
+
+  public getAmplifierStates(): readonly AmplifierRenderState[] {
+    return this.amplifiers.map((amp) => ({
+      id: amp.def.id,
+      origin: [...amp.origin],
+      directionYaw: amp.directionYaw,
+      dominoes: amp.dominoes.map((d) => ({
+        scale: d.scale,
+        angle: d.angle,
+        angularVelocity: d.angularVelocity,
+        position: [...d.position],
+        color: d.color,
+        state: d.state,
+      })),
+      active: amp.active,
     }));
   }
 }
